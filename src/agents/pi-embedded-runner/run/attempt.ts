@@ -1890,7 +1890,20 @@ export async function runEmbeddedAttempt(
 
       // Ollama native API: bypass SDK's streamSimple and use direct /api/chat calls
       // for reliable streaming + tool calling support (#11828).
-      if (params.model.api === "ollama") {
+      const governedInference = process.env.AILLIUM_GOVERNED_INFERENCE_URL?.trim();
+      if (governedInference) {
+        activeSession.agent.streamFn = (model, context, options) => {
+          if (model.provider !== "google" || model.api !== "google-generative-ai" ||
+              !options?.apiKey?.startsWith("ati.")) {
+            throw new Error("This session has no authorised Core inference route");
+          }
+          // Strip provider headers. The SDK receives a task ticket, never a provider credential.
+          return streamSimple({ ...model, baseUrl: governedInference, headers: undefined }, context, {
+            ...options,
+            headers: undefined,
+          });
+        };
+      } else if (params.model.api === "ollama") {
         // Prioritize configured provider baseUrl so Docker/remote Ollama hosts work reliably.
         const providerConfig = params.config?.models?.providers?.[params.model.provider];
         const providerBaseUrl =
