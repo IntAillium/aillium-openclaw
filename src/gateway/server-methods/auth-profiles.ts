@@ -12,6 +12,11 @@ export const authProfilesHandlers: GatewayRequestHandlers = {
     }
 
     const typed = params;
+    if (process.env.AILLIUM_GOVERNED_INFERENCE_URL &&
+        (typed.credential.provider !== "google" || !typed.credential.key.startsWith("ati."))) {
+      respond(false, undefined, { code: "INVALID_REQUEST", message: "A Core inference ticket is required" });
+      return;
+    }
     await upsertAuthProfileWithLock({
       profileId: typed.profileId,
       credential: {
