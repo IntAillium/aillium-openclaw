@@ -164,4 +164,28 @@ describe("aillium_workspace tool", () => {
     });
   });
 
+  it("offers web_search for public facts and forwards the query to Core", async () => {
+    configure();
+    const fetchImpl = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ query: "Dune 3 runtime", answer: "2 h 46 min", sources: [] }), {
+          status: 200,
+        }),
+    );
+    const tool = createAilliumWorkspaceTool({ agentSessionKey: "agent:main:s1" });
+    expect(tool?.description).toContain("web_search (query)");
+    const result = await callAilliumWorkspace({
+      sessionKey: "agent:main:s1",
+      action: "web_search",
+      args: { action: "web_search", query: "Dune 3 runtime" },
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    expect(result).toEqual({ query: "Dune 3 runtime", answer: "2 h 46 min", sources: [] });
+    const [, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+    expect(JSON.parse(init.body as string)).toEqual({
+      sessionKey: "agent:main:s1",
+      action: "web_search",
+      params: { query: "Dune 3 runtime" },
+    });
+  });
 });

@@ -49,6 +49,7 @@ export const AILLIUM_WORKSPACE_ACTIONS = [
   "sales_draft_outreach",
   "sales_strategy_feedback",
   "sales_analytics_summary",
+  "web_search",
 ] as const;
 
 // Asking a department waits for its answer, so allow well past Core's own wait.
@@ -191,7 +192,10 @@ const AilliumWorkspaceSchema = Type.Object({
     }),
   ),
   query: Type.Optional(
-    Type.String({ description: "sales_discover_leads: search keyword or sector." }),
+    Type.String({
+      description:
+        "web_search: the public fact to look up, in full. sales_discover_leads: search keyword or sector.",
+    }),
   ),
   region: Type.Optional(
     Type.String({ description: "sales_discover_leads: UK region or locality." }),
@@ -286,6 +290,7 @@ export function createAilliumWorkspaceTool(opts?: {
       "Campaign drafts: marketing_campaign_create (brand_id, marketing_input with requestKey, title, objective, audience, strategy, channels, indicators, horizonDays, budgetPence, startsOn). This creates a draft for review.",
       "Editable graphics: creative_project_get (brand_id, design_id), creative_project_create (brand_id, marketing_input with title and document), creative_project_save (brand_id, design_id, marketing_input with baseRevision and document). For saves, start from the current validated project and preserve unrelated layers. Stop on revision conflicts.",
       "Sales Intelligence: sales_discover_leads (source_key, query, region, sic_code), sales_research_company (prospect_id), sales_get_dossier (prospect_id), sales_draft_outreach (prospect_id, recipient_email), sales_strategy_feedback (objective), sales_analytics_summary.",
+      "Web: web_search (query) looks up public facts (film runtimes, release dates, prices, opening hours, news, weather) with Google Search and returns the facts with sources. Use it instead of a browser whenever you only need to find something out.",
       "Use UK dates and £ in anything you write.",
     ].join(" "),
     parameters: AilliumWorkspaceSchema,
