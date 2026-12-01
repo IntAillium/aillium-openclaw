@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Aillium for Chrome",
-  "version": "0.2.0",
-  "description": "Let Aillium work in your own Chrome, in its own tab group, with you in control.",
+  "version": "0.3.0",
+  "description": "Let Aillium work in your own Chrome, with you in control, and record meetings that are transcribed on this computer.",
   "icons": {
     "16": "icons/icon16.png",
     "32": "icons/icon32.png",
@@ -17,7 +17,10 @@
     "alarms",
     "webNavigation",
     "tabGroups",
-    "contextMenus"
+    "contextMenus",
+    "offscreen",
+    "tabCapture",
+    "unlimitedStorage"
   ],
   "host_permissions": [
     "http://127.0.0.1/*",
@@ -39,5 +42,22 @@
   "options_ui": {
     "page": "options.html",
     "open_in_tab": true
+  },
+  "commands": {
+    "toggle-meeting-recording": {
+      "suggested_key": {
+        "default": "Alt+Shift+M"
+      },
+      "description": "Start or stop recording a meeting in this tab"
+    }
+  },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
+  },
+  "cross_origin_embedder_policy": {
+    "value": "require-corp"
+  },
+  "cross_origin_opener_policy": {
+    "value": "same-origin"
   }
 }
