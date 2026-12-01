@@ -168,9 +168,12 @@ describe("aillium_workspace tool", () => {
     configure();
     const fetchImpl = vi.fn(
       async () =>
-        new Response(JSON.stringify({ query: "Dune 3 runtime", answer: "2 h 46 min", sources: [] }), {
-          status: 200,
-        }),
+        new Response(
+          JSON.stringify({ query: "Dune 3 runtime", answer: "2 h 46 min", sources: [] }),
+          {
+            status: 200,
+          },
+        ),
     );
     const tool = createAilliumWorkspaceTool({ agentSessionKey: "agent:main:s1" });
     expect(tool?.description).toContain("web_search (query)");

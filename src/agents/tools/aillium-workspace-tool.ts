@@ -200,12 +200,11 @@ const AilliumWorkspaceSchema = Type.Object({
   region: Type.Optional(
     Type.String({ description: "sales_discover_leads: UK region or locality." }),
   ),
-  sic_code: Type.Optional(
-    Type.String({ description: "sales_discover_leads: UK SIC 2007 code." }),
-  ),
+  sic_code: Type.Optional(Type.String({ description: "sales_discover_leads: UK SIC 2007 code." })),
   prospect_id: Type.Optional(
     Type.String({
-      description: "sales_research_company / sales_get_dossier / sales_draft_outreach: prospect UUID.",
+      description:
+        "sales_research_company / sales_get_dossier / sales_draft_outreach: prospect UUID.",
     }),
   ),
   recipient_email: Type.Optional(
@@ -215,7 +214,9 @@ const AilliumWorkspaceSchema = Type.Object({
     Type.String({ description: "sales_draft_outreach: recipient name when known." }),
   ),
   objective: Type.Optional(
-    Type.String({ description: "sales_strategy_feedback: strategic objective for Master Agent review." }),
+    Type.String({
+      description: "sales_strategy_feedback: strategic objective for Master Agent review.",
+    }),
   ),
   limit: Type.Optional(Type.Number({ description: "List actions: how many to return." })),
 });
