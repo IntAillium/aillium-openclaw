@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "Aillium for Chrome",
-  "version": "0.3.0",
-  "description": "Let Aillium work in your own Chrome, with you in control, and record meetings that are transcribed on this computer.",
+  "name": "Aillium Bridge",
+  "version": "0.4.0",
+  "description": "Connect your Chrome browser to Aillium for governed web tasks in an Aillium tab group and local-first meeting transcription.",
   "icons": {
     "16": "icons/icon16.png",
     "32": "icons/icon32.png",
@@ -31,7 +31,7 @@
     "type": "module"
   },
   "action": {
-    "default_title": "Aillium for Chrome (click to share this tab)",
+    "default_title": "Aillium Bridge (click to share this tab)",
     "default_icon": {
       "16": "icons/icon16.png",
       "32": "icons/icon32.png",
@@ -39,6 +39,20 @@
       "128": "icons/icon128.png"
     }
   },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://*.aillium.cloud/*",
+        "https://aillium.cloud/*",
+        "http://localhost:3001/*",
+        "http://127.0.0.1:3001/*",
+        "http://localhost:5173/*",
+        "http://127.0.0.1:5173/*"
+      ],
+      "js": ["portal-bridge.js"],
+      "run_at": "document_idle"
+    }
+  ],
   "options_ui": {
     "page": "options.html",
     "open_in_tab": true

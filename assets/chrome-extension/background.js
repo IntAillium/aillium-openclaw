@@ -2,9 +2,11 @@ import {
   buildRelayWsUrl,
   DEFAULT_AILLIUM_SERVER,
   hostedConnectUrl,
+  isAllowedPortalSenderUrl,
   isLastRemainingTab,
   isMissingTabError,
   isRetryableReconnectError,
+  parseBootstrapConfig,
   reconnectDelayMs,
 } from './background-utils.js'
 import {
@@ -1000,8 +1002,40 @@ chrome.tabs.onActivated.addListener(({ tabId }) => void whenReady(() => {
   }
 }))
 
+async function bootstrapFromPackageConfig() {
+  try {
+    const stored = await chrome.storage.local.get(['pairingCode', 'bridgeBootstrapApplied'])
+    if (String(stored.pairingCode || '').trim() || stored.bridgeBootstrapApplied === true) {
+      return false
+    }
+    const url = chrome.runtime.getURL('bridge-config.json')
+    const res = await fetch(url)
+    if (!res.ok) return false
+    const raw = await res.json().catch(() => null)
+    const parsed = parseBootstrapConfig(raw)
+    if (!parsed) return false
+    await chrome.storage.local.set({
+      pairingCode: parsed.pairingCode,
+      ailliumServer: parsed.ailliumServer,
+      ...(parsed.ailliumApi ? { ailliumApi: parsed.ailliumApi } : {}),
+      ailliumStopped: false,
+      bridgeBootstrapApplied: true,
+    })
+    return true
+  } catch {
+    return false
+  }
+}
+
 chrome.runtime.onInstalled.addListener(() => {
-  void chrome.runtime.openOptionsPage()
+  void (async () => {
+    await bootstrapFromPackageConfig()
+    const settings = await getHostedSettings()
+    if (settings.hosted && !settings.stopped) {
+      await ensureRelayConnection().catch(() => scheduleReconnect())
+    }
+    void chrome.runtime.openOptionsPage()
+  })()
   chrome.contextMenus.create({ id: 'aillium-stop', title: 'Stop Aillium in this browser', contexts: ['action'] }, () => void chrome.runtime.lastError)
   chrome.contextMenus.create({ id: 'aillium-resume', title: 'Let Aillium use this browser again', contexts: ['action'] }, () => void chrome.runtime.lastError)
   installMeetingsMenus()
@@ -1075,7 +1109,10 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
 
 // Rehydrate state on service worker startup. Split: rehydration is the gate
 // (fast), relay reconnect runs in background (slow, non-blocking).
-const initPromise = rehydrateState()
+const initPromise = (async () => {
+  await rehydrateState()
+  await bootstrapFromPackageConfig()
+})()
 
 initPromise.then(async () => {
   const settings = await getHostedSettings()
@@ -1098,8 +1135,54 @@ async function whenReady(fn) {
 // Relay check handler for the options page. The service worker has
 // host_permissions and bypasses CORS preflight, so the options page
 // delegates token-validation requests here.
-chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (handleMeetingsMessage(msg, sendResponse)) return true
+  if (msg?.type === 'ailliumBridgePortalStatus') {
+    void whenReady(async () => {
+      const settings = await getHostedSettings()
+      return {
+        installed: true,
+        version: chrome.runtime.getManifest().version,
+        paired: settings.hosted,
+        connected: Boolean(relayWs && relayWs.readyState === WebSocket.OPEN),
+        stopped: settings.stopped,
+        tabs: [...tabs.values()].filter((t) => t.state === 'connected').length,
+      }
+    }).then(sendResponse, () => sendResponse({ installed: true, paired: false, connected: false, stopped: false, tabs: 0 }))
+    return true
+  }
+  if (msg?.type === 'ailliumBridgePortalPair') {
+    void whenReady(async () => {
+      const senderUrl = sender?.tab?.url || sender?.url || ''
+      if (!isAllowedPortalSenderUrl(senderUrl)) {
+        return { ok: false, error: 'Pairing from this page is not permitted.' }
+      }
+      const parsed = parseBootstrapConfig({
+        pairingCode: msg.pairingCode,
+        ailliumServer: msg.serverUrl,
+        ailliumApi: msg.apiUrl,
+      })
+      if (!parsed) {
+        return { ok: false, error: 'Invalid pairing code or Aillium server address.' }
+      }
+      await chrome.storage.local.set({
+        pairingCode: parsed.pairingCode,
+        ailliumServer: parsed.ailliumServer,
+        ...(parsed.ailliumApi ? { ailliumApi: parsed.ailliumApi } : {}),
+        ailliumStopped: false,
+        bridgeBootstrapApplied: true,
+      })
+      const ws = relayWs
+      relayWs = null
+      if (ws && ws.readyState === WebSocket.OPEN) ws.close(1000, 're-paired from portal')
+      await resumeAillium()
+      return {
+        ok: true,
+        connected: Boolean(relayWs && relayWs.readyState === WebSocket.OPEN),
+      }
+    }).then(sendResponse, (err) => sendResponse({ ok: false, error: err instanceof Error ? err.message : String(err) }))
+    return true
+  }
   if (msg?.type === 'ailliumStatus') {
     void getHostedSettings().then((settings) =>
       sendResponse({

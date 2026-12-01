@@ -3,8 +3,10 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 type ExtensionManifest = {
+  name?: string;
   background?: { service_worker?: string; type?: string };
   permissions?: string[];
+  content_scripts?: Array<{ matches?: string[]; js?: string[] }>;
 };
 
 function readManifest(): ExtensionManifest {
@@ -13,6 +15,13 @@ function readManifest(): ExtensionManifest {
 }
 
 describe("chrome extension manifest", () => {
+  it("names the extension Aillium Bridge and registers the portal bridge", () => {
+    const manifest = readManifest();
+    expect(manifest.name).toBe("Aillium Bridge");
+    const scripts = manifest.content_scripts ?? [];
+    expect(scripts.some((entry) => entry.js?.includes("portal-bridge.js"))).toBe(true);
+  });
+
   it("keeps background worker configured as module", () => {
     const manifest = readManifest();
     expect(manifest.background?.service_worker).toBe("background.js");

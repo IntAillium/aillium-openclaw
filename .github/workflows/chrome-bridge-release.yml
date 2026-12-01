@@ -1,0 +1,82 @@
+name: Release Aillium Bridge Extension
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Optional release tag (defaults to chrome-bridge-v<manifest.version>)
+        required: false
+  push:
+    tags:
+      - "chrome-bridge-v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Package Aillium Bridge extension
+        run: node scripts/package-chrome-bridge.mjs
+
+      - name: Determine release tag and version
+        id: meta
+        run: |
+          VERSION=$(node -e "console.log(JSON.parse(require('fs').readFileSync('assets/chrome-extension/manifest.json','utf8')).version)")
+          INPUT_TAG="${{ github.event.inputs.tag }}"
+          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
+            TAG="$GITHUB_REF_NAME"
+          elif [[ -n "$INPUT_TAG" ]]; then
+            TAG="$INPUT_TAG"
+          else
+            TAG="chrome-bridge-v${VERSION}"
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ steps.meta.outputs.tag }}"
+          VERSION="${{ steps.meta.outputs.version }}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" \
+              dist/chrome-bridge/aillium-bridge-chrome.zip \
+              dist/chrome-bridge/aillium-bridge-manifest.json \
+              --clobber
+          else
+            gh release create "$TAG" \
+              dist/chrome-bridge/aillium-bridge-chrome.zip \
+              dist/chrome-bridge/aillium-bridge-manifest.json \
+              --title "Aillium Bridge v${VERSION}" \
+              --notes "Aillium Bridge Chrome extension v${VERSION} (with bundled ONNX Runtime Web for local-first meeting transcription and automatic workspace pairing)." \
+              --latest
+          fi
+
+      - name: Mirror to Cloudflare R2 (optional)
+        if: ${{ secrets.CLOUDFLARE_R2_ENDPOINT != '' && secrets.CLOUDFLARE_R2_BUCKET != '' && secrets.CLOUDFLARE_R2_ACCESS_KEY_ID != '' && secrets.CLOUDFLARE_R2_SECRET_ACCESS_KEY != '' }}
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.CLOUDFLARE_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.CLOUDFLARE_R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+        run: |
+          aws s3 cp dist/chrome-bridge/aillium-bridge-chrome.zip \
+            "s3://${{ secrets.CLOUDFLARE_R2_BUCKET }}/chrome-bridge/aillium-bridge-chrome.zip" \
+            --endpoint-url "${{ secrets.CLOUDFLARE_R2_ENDPOINT }}" \
+            --content-type application/zip \
+            --cache-control "public, max-age=300"
+          aws s3 cp dist/chrome-bridge/aillium-bridge-manifest.json \
+            "s3://${{ secrets.CLOUDFLARE_R2_BUCKET }}/chrome-bridge/aillium-bridge-manifest.json" \
+            --endpoint-url "${{ secrets.CLOUDFLARE_R2_ENDPOINT }}" \
+            --content-type application/json \
+            --cache-control "public, max-age=60"

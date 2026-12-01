@@ -1,6 +1,6 @@
-# Aillium for Chrome
+# Aillium Bridge
 
-Lets Aillium work in your own Chrome (with your logins) instead of its own browser.
+Lets Aillium work in your own Chrome (with your logins) instead of its own browser, and records meetings with on-device transcription.
 
 - Aillium opens its tabs in a purple **Aillium** tab group.
 - Every page shows whether Aillium is in control, needs a decision, or has let go.
@@ -8,11 +8,11 @@ Lets Aillium work in your own Chrome (with your logins) instead of its own brows
 - **Stop**: right-click the toolbar icon, or use the options page. Aillium lets go of every tab and stays
   disconnected until you turn it back on.
 
-## Install (unpacked, for now)
+## Install
 
-1. Chrome → `chrome://extensions` → turn on Developer mode → Load unpacked → pick this folder.
-2. In Aillium, open Settings → Connect Chrome → Create pairing code.
-3. Paste the code into the extension's options page and click Save and connect.
+1. In Aillium, open **Settings → Personal → Connections → Aillium Bridge** and click **Download & connect Aillium Bridge**.
+2. Unzip `aillium-bridge.zip`, open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked**, and select the `aillium-bridge` folder.
+3. Because the Aillium download includes your workspace `bridge-config.json`, Aillium Bridge connects to your account automatically. If you installed the plain package instead, generate a pairing code in Settings and paste it in the extension options.
 
 The extension connects out to `wss://<aillium runtime>/api/aillium/chrome/connect`. Nothing listens on your
 computer.

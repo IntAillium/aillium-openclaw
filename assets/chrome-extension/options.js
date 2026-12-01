@@ -64,7 +64,7 @@ async function refreshHostedStatus() {
   } else if (res.connected) {
     setHostedStatus('ok', `Connected to Aillium${res.tabs ? ` · working in ${res.tabs} tab${res.tabs === 1 ? '' : 's'}` : ''}.`)
   } else {
-    setHostedStatus('', 'Connecting… If this stays, check the pairing code in Aillium Settings.')
+    setHostedStatus('', 'Connecting… If this stays, check your pairing code in Aillium Settings → Connections → Aillium Bridge.')
   }
 }
 
