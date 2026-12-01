@@ -108,9 +108,30 @@ describe("whisper features", () => {
 describe("channel merge", () => {
   it("drops microphone echo of tab audio and flags overlapping speakers", () => {
     const out = transcript.mergeChannels([
-      { id: "t1", startMs: 1000, endMs: 4000, speaker: "Speaker 2", channel: "TAB", text: "We have set aside eighteen thousand pounds." },
-      { id: "m1", startMs: 1300, endMs: 4100, speaker: "Speaker 1", channel: "MIC", text: "We have set aside eighteen thousand pounds" },
-      { id: "m2", startMs: 3500, endMs: 6000, speaker: "Speaker 1", channel: "MIC", text: "Is that approved?" },
+      {
+        id: "t1",
+        startMs: 1000,
+        endMs: 4000,
+        speaker: "Speaker 2",
+        channel: "TAB",
+        text: "We have set aside eighteen thousand pounds.",
+      },
+      {
+        id: "m1",
+        startMs: 1300,
+        endMs: 4100,
+        speaker: "Speaker 1",
+        channel: "MIC",
+        text: "We have set aside eighteen thousand pounds",
+      },
+      {
+        id: "m2",
+        startMs: 3500,
+        endMs: 6000,
+        speaker: "Speaker 1",
+        channel: "MIC",
+        text: "Is that approved?",
+      },
     ]);
     expect(out.map((s) => s.id)).toEqual(["t1", "m2"]);
     expect(out[1].flags).toContain("OVERLAP");
@@ -134,7 +155,16 @@ describe("model choice in Chrome", () => {
     entry("whisper-small", "BALANCED", 1200, 0.46),
     { ...entry("parakeet-tdt-0.6b-v2-en", "HIGH_ACCURACY", 900, 0.11), languages: "en" },
   ];
-  const device: Device = { memoryMb: 8192, cores: 8, storageMb: 50000, batteryPercent: 80, charging: true, thermal: null, measuredRtf: 0.1, language: "en-GB" };
+  const device: Device = {
+    memoryMb: 8192,
+    cores: 8,
+    storageMb: 50000,
+    batteryPercent: 80,
+    charging: true,
+    thermal: null,
+    measuredRtf: 0.1,
+    language: "en-GB",
+  };
 
   it("only offers models the browser engine can run", () => {
     expect(models.runsInChrome({ id: "parakeet-tdt-0.6b-v2-en", role: "asr" })).toBe(false);
@@ -151,8 +181,12 @@ describe("model choice in Chrome", () => {
   });
 
   it("backs off on low battery and respects the business maximum", () => {
-    expect(models.chooseModel(cat, { ...device, batteryPercent: 10, charging: false }).deferred?.id).toBe("whisper-tiny");
-    expect(models.chooseModel(cat, device, "AUTOMATIC", "EFFICIENT").deferred?.id).toBe("whisper-base");
+    expect(
+      models.chooseModel(cat, { ...device, batteryPercent: 10, charging: false }).deferred?.id,
+    ).toBe("whisper-tiny");
+    expect(models.chooseModel(cat, device, "AUTOMATIC", "EFFICIENT").deferred?.id).toBe(
+      "whisper-base",
+    );
   });
 });
 
