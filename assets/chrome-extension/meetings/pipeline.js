@@ -7,6 +7,7 @@ import * as models from './models.js'
 import * as store from './store.js'
 import * as api from './api.js'
 import { mergeChannels, speakerFor } from './transcript.js'
+import { attributeSpeakers, participantsForCore } from './attribution.js'
 
 ort.env.wasm.wasmPaths = chrome.runtime.getURL('vendor/onnxruntime-web/')
 // Threads need cross-origin isolation (set in manifest.json); fall back to one thread without it.
@@ -236,6 +237,8 @@ function upsertBody(m) {
     ...(m.endedAt ? { endedAt: m.endedAt } : {}),
     recording: { deviceKind: 'CHROME', deviceLabel: 'Chrome', available: !m.audioDeleted, durationMs: m.durationMs || 0 },
     interruptions: (m.interruptions || []).slice(0, 200),
+    // Names read from the Teams, Meet or Zoom page. Private meetings send no names.
+    ...(m.participants?.length && m.privacyMode !== 'PRIVATE' ? { participants: participantsForCore(m.participants) } : {}),
   }
 }
 
@@ -260,7 +263,9 @@ export async function sync(meetingId) {
       for (const [field, kind] of versions) {
         const t = m[field]
         if (!t?.segments?.length || m.uploaded?.[field]) continue
-        await api.uploadTranscript(remoteId, { contract: api.TRANSCRIPT_CONTRACT, kind, engine: 'onnxruntime-web', model: t.model, language: m.language || 'en', segments: t.segments.slice(0, 6000) })
+        // Put platform caption speakers on the tab's lines before they leave the device.
+        const segments = attributeSpeakers(t.segments, m.platformCaptions, Date.parse(m.startedAt)).slice(0, 6000)
+        await api.uploadTranscript(remoteId, { contract: api.TRANSCRIPT_CONTRACT, kind, engine: 'onnxruntime-web', model: t.model, language: m.language || 'en', segments })
         patch.uploaded = { ...(m.uploaded || {}), ...(patch.uploaded || {}), [field]: true }
       }
       for (const mk of m.markers || []) {

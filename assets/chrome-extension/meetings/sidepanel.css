@@ -1,0 +1,17 @@
+body.sp { margin: 0; padding: 10px; font-size: 13px; }
+.sp-head { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+.sp-head strong { flex: 1; font-size: 14px; }
+.sp-chip { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: color-mix(in oklab, var(--accent) 18%, transparent); }
+.sp-chip:empty { display: none; }
+.sp-card { padding: 12px; margin-bottom: 10px; }
+.sp-card h2 { margin-bottom: 6px; }
+.sp-error { color: var(--danger); margin: 6px 0 0; }
+.sp-people { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; max-height: 180px; overflow: auto; }
+.sp-people li { padding: 4px 6px; border-radius: 6px; background: color-mix(in oklab, canvasText 5%, transparent); }
+.sp-captions { display: grid; gap: 6px; max-height: 300px; overflow: auto; }
+.sp-captions p { margin: 0; }
+.sp-captions b { color: var(--accent); }
+.sp-foot { text-align: center; }
+.rec-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--danger); margin-right: 6px; animation: sp-pulse 1.4s infinite; }
+@keyframes sp-pulse { 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .rec-dot { animation: none; } }

@@ -20,7 +20,8 @@
     "contextMenus",
     "offscreen",
     "tabCapture",
-    "unlimitedStorage"
+    "unlimitedStorage",
+    "sidePanel"
   ],
   "host_permissions": [
     "https://*.aillium.cloud/*",
@@ -51,8 +52,27 @@
         "http://localhost:5173/*",
         "http://127.0.0.1:5173/*"
       ],
-      "js": ["portal-bridge.js"],
+      "js": [
+        "portal-bridge.js"
+      ],
       "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://teams.microsoft.com/*",
+        "https://teams.live.com/*",
+        "https://*.teams.microsoft.com/*",
+        "https://meet.google.com/*",
+        "https://zoom.us/wc/*",
+        "https://*.zoom.us/wc/*",
+        "https://app.zoom.us/wc/*"
+      ],
+      "js": [
+        "meetings/adapters/platforms.js",
+        "meetings/adapters/content.js"
+      ],
+      "run_at": "document_idle",
+      "all_frames": false
     }
   ],
   "options_ui": {
@@ -75,5 +95,8 @@
   },
   "cross_origin_opener_policy": {
     "value": "same-origin"
+  },
+  "side_panel": {
+    "default_path": "meetings/sidepanel.html"
   }
 }

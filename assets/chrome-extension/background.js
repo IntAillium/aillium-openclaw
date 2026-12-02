@@ -1333,7 +1333,7 @@ async function listAttachedTabsSummary() {
 }
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
-  if (handleMeetingsMessage(msg, sendResponse)) return true
+  if (handleMeetingsMessage(msg, sendResponse, sender)) return true
   if (msg?.type === 'ailliumBridgePortalStatus') {
     ;(async () => {
       try {

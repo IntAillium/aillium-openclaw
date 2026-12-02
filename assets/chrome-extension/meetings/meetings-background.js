@@ -4,6 +4,7 @@
 
 import * as store from './store.js'
 import { platformFor } from './api.js'
+import { handleAdapterMessage, tabState } from './adapter-state.js'
 
 const OFFSCREEN = 'meetings/offscreen.html'
 
@@ -45,6 +46,8 @@ export async function startRecording(tab, overrides = {}) {
     id: meetingId,
     title: title || 'Meeting',
     platform: tab ? platformFor(tab.url || '') : 'MICROPHONE',
+    // The tab whose Teams, Meet or Zoom page reports participants, captions and the end of the call.
+    tabId: tab?.id ?? null,
     privacyMode: d.privacy,
     profile: d.profile,
     language: d.language,
@@ -56,7 +59,8 @@ export async function startRecording(tab, overrides = {}) {
     interruptions: [],
   })
   let streamId = null
-  if (tab) streamId = await chrome.tabCapture.getMediaStreamId({ targetTabId: tab.id })
+  // The side panel gets the stream id itself, inside the click that asked for it.
+  if (tab) streamId = overrides.streamId || (await chrome.tabCapture.getMediaStreamId({ targetTabId: tab.id }))
   try {
     await toOffscreen('meetings:start', { meetingId, streamId, useMic: d.mic, title })
   } catch (err) {
@@ -139,6 +143,7 @@ export function installMeetingsMenus() {
   chrome.contextMenus.create({ id: 'aillium-meeting-record', title: 'Record this meeting with Aillium', contexts: ['page', 'action'] }, () => void chrome.runtime.lastError)
   chrome.contextMenus.create({ id: 'aillium-meeting-stop', title: 'Stop recording the meeting', contexts: ['page', 'action'] }, () => void chrome.runtime.lastError)
   chrome.contextMenus.create({ id: 'aillium-meetings-open', title: 'Open Aillium Meetings', contexts: ['action'] }, () => void chrome.runtime.lastError)
+  chrome.contextMenus.create({ id: 'aillium-meeting-panel', title: 'Open the Aillium meeting panel', contexts: ['page', 'action'] }, () => void chrome.runtime.lastError)
 }
 
 async function notifyError(err) {
@@ -160,6 +165,12 @@ export function handleMeetingsMenu(info, tab) {
     stopRecording().catch(notifyError)
     return true
   }
+  if (info.menuItemId === 'aillium-meeting-panel') {
+    // Must run inside the click: Chrome only opens a side panel in response to a user action.
+    if (tab?.id != null && chrome.sidePanel?.open) chrome.sidePanel.open({ tabId: tab.id }).catch(notifyError)
+    else openMeetingsPage()
+    return true
+  }
   if (info.menuItemId === 'aillium-meetings-open') {
     openMeetingsPage()
     return true
@@ -175,9 +186,29 @@ export function installMeetingsCommands() {
 }
 
 /** Messages from the Meetings page. */
-export function handleMeetingsMessage(msg, sendResponse) {
+export function handleMeetingsMessage(msg, sendResponse, sender) {
   if (typeof msg?.type !== 'string' || !msg.type.startsWith('meetings:') || msg.target === 'offscreen') return false
+  // Reports from Teams, Meet and Zoom pages; panel updates are broadcasts for the side panel.
+  if (msg.type === 'meetings:adapter') return handleAdapterMessage(msg, sender, { stop: stopRecording })
+  if (msg.type === 'meetings:panel:update') return false
   const run = async () => {
+    if (msg.type === 'meetings:panel:state') {
+      const [tab, recorder, rows] = await Promise.all([
+        tabState(msg.tabId),
+        toOffscreen('meetings:state').catch(() => ({})),
+        store.listMeetings().catch(() => []),
+      ])
+      const current = recorder.recording ? rows.find((m) => m.id === recorder.recording.meetingId) || null : null
+      return {
+        tab,
+        recording: recorder.recording || null,
+        meeting: current && { id: current.id, title: current.title, tabId: current.tabId ?? null, startedAt: current.startedAt, markers: (current.markers || []).length, privacyMode: current.privacyMode },
+      }
+    }
+    if (msg.type === 'meetings:panel:start') {
+      const tab = await chrome.tabs.get(msg.tabId)
+      return startRecording(tab, { streamId: msg.streamId || undefined })
+    }
     if (msg.type === 'meetings:bg:settings') {
       const allowed = ['pairingCode', 'ailliumApi', 'meetingsRetainDays'].filter((k) => (msg.keys || []).includes(k))
       return { settings: await chrome.storage.local.get(allowed) }

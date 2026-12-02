@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en-GB">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Aillium meeting</title>
+    <link rel="stylesheet" href="meetings.css" />
+    <link rel="stylesheet" href="sidepanel.css" />
+  </head>
+  <body class="sp">
+    <header class="sp-head">
+      <img src="../icons/icon32.png" alt="" width="20" height="20" />
+      <strong>Aillium meeting</strong>
+      <span id="platform" class="sp-chip"></span>
+    </header>
+
+    <section class="card sp-card" aria-labelledby="call-h">
+      <h2 id="call-h">This tab</h2>
+      <p id="call-state" class="hint">Checking this tab…</p>
+      <div class="row" id="rec-row">
+        <button id="record" class="primary" hidden>Record this meeting</button>
+        <button id="pause" hidden>Pause</button>
+        <button id="resume" hidden>Resume</button>
+        <button id="stop" hidden>Stop</button>
+      </div>
+      <p id="rec-state" class="hint" aria-live="polite"></p>
+      <div class="row" id="marker-row" hidden>
+        <button data-marker="IMPORTANT">Mark moment</button>
+        <button data-marker="DECISION">Decision</button>
+        <button data-marker="ACTION">Action</button>
+      </div>
+      <p id="error" class="sp-error" role="alert" hidden></p>
+    </section>
+
+    <section class="card sp-card" aria-labelledby="people-h">
+      <h2 id="people-h">People <span id="people-count" class="hint"></span></h2>
+      <ul id="people" class="sp-people"></ul>
+      <p id="people-empty" class="hint">Open the participant list in the meeting to see who is here.</p>
+    </section>
+
+    <section class="card sp-card" aria-labelledby="cap-h">
+      <h2 id="cap-h">Live captions</h2>
+      <div id="captions" class="sp-captions" aria-live="polite"></div>
+      <p id="captions-empty" class="hint">Turn on captions in the meeting. Aillium uses them to put names on your transcript.</p>
+    </section>
+
+    <p class="hint sp-foot"><a href="meetings.html" target="_blank" rel="noopener">Open Aillium Meetings</a> · Audio stays on this computer.</p>
+    <script type="module" src="sidepanel.js"></script>
+  </body>
+</html>
