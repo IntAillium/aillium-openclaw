@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en-GB">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Aillium Meetings</title>
+    <link rel="stylesheet" href="meetings.css" />
+  </head>
+  <body>
+    <div class="wrap">
+      <header>
+        <div class="logo"><img src="../icons/icon48.png" alt="" /></div>
+        <div>
+          <h1>Aillium Meetings</h1>
+          <p class="subtitle">Recorded and transcribed on this computer. Audio never leaves Chrome.</p>
+        </div>
+        <nav class="tabs" role="tablist">
+          <button role="tab" data-tab="meetings" aria-selected="true">Meetings</button>
+          <button role="tab" data-tab="local" aria-selected="false">Local Intelligence</button>
+          <button role="tab" data-tab="settings" aria-selected="false">Settings</button>
+        </nav>
+      </header>
+
+      <div id="banner" class="banner" hidden></div>
+
+      <section id="tab-meetings" class="grid">
+        <div class="card" id="recorder">
+          <h2>Record</h2>
+          <div id="recording-state" class="row"></div>
+          <p class="hint">
+            To record an online meeting, right-click the meeting page and choose <b>Record this meeting with Aillium</b>,
+            or press <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd> on that tab. Chrome only shares a tab's audio when you start it there.
+          </p>
+          <div class="row">
+            <input id="mic-title" placeholder="Title for an in-person meeting" maxlength="200" />
+            <button id="start-mic" class="primary">Record with microphone</button>
+            <button id="grant-mic">Allow microphone</button>
+          </div>
+        </div>
+        <div class="card">
+          <h2>On this computer</h2>
+          <ul id="meeting-list" class="list"></ul>
+        </div>
+        <div class="card" id="detail" hidden></div>
+      </section>
+
+      <section id="tab-local" class="grid" hidden>
+        <div class="card">
+          <h2>This device</h2>
+          <div id="device" class="kv"></div>
+          <div class="row">
+            <button id="measure">Measure this device</button>
+            <span id="measure-out" class="hint"></span>
+          </div>
+        </div>
+        <div class="card">
+          <h2>Models</h2>
+          <p class="hint">Speech models run inside Chrome with ONNX Runtime Web. Each file is checked against the checksum Aillium publishes before it is used. Downloads resume if interrupted.</p>
+          <div id="plan" class="hint"></div>
+          <ul id="model-list" class="list"></ul>
+        </div>
+      </section>
+
+      <section id="tab-settings" class="grid" hidden>
+        <div class="card">
+          <h2>Defaults for new meetings</h2>
+          <label>Privacy
+            <select id="set-privacy">
+              <option value="PRIVATE">Private: transcript stays on this computer; Aillium keeps the title and times only</option>
+              <option value="STANDARD">Standard: the transcript text goes to Aillium for summaries and actions</option>
+              <option value="RESTRICTED">Restricted: personal details are removed and confidential parts withheld before any AI sees it</option>
+            </select>
+          </label>
+          <p class="hint">Your business can set a stricter minimum. A meeting can be stricter than the business, never looser.</p>
+          <label>Quality
+            <select id="set-profile">
+              <option value="AUTOMATIC">Automatic (best this computer can manage)</option>
+              <option value="BATTERY_SAVER">Battery saver</option>
+              <option value="EFFICIENT">Efficient</option>
+              <option value="BALANCED">Balanced</option>
+              <option value="HIGH_ACCURACY">High accuracy</option>
+              <option value="MAXIMUM_ACCURACY">Maximum accuracy</option>
+            </select>
+          </label>
+          <label>Language
+            <select id="set-language">
+              <option value="en">English</option>
+              <option value="auto">Detect automatically</option>
+              <option value="cy">Welsh</option>
+              <option value="fr">French</option>
+              <option value="de">German</option>
+              <option value="es">Spanish</option>
+              <option value="pl">Polish</option>
+              <option value="pa">Punjabi</option>
+              <option value="ur">Urdu</option>
+            </select>
+          </label>
+          <label class="check"><input type="checkbox" id="set-mic" /> Record my microphone as well as the meeting tab</label>
+          <label class="check"><input type="checkbox" id="set-retain" /> Delete meeting audio from this computer 30 days after recording</label>
+        </div>
+        <div class="card">
+          <h2>Aillium connection</h2>
+          <div id="account" class="kv"></div>
+          <label>Aillium API address <input id="set-api" placeholder="https://api.aillium.cloud" /></label>
+          <p class="hint">Meetings use the pairing code from the extension options. Pair or unpair there.</p>
+          <div class="row"><button id="save-settings" class="primary">Save</button><span id="settings-out" class="hint"></span></div>
+        </div>
+      </section>
+    </div>
+    <script type="module" src="meetings.js"></script>
+  </body>
+</html>

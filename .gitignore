@@ -133,3 +133,6 @@ ui/src/ui/__screenshots__
 ui/src/ui/views/__screenshots__
 ui/.vitest-attachments
 docs/superpowers
+
+# Aillium Meetings: ONNX Runtime Web, fetched and checksum-verified by meetings/tools/fetch-runtime.mjs
+assets/chrome-extension/vendor/

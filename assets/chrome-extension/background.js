@@ -7,6 +7,13 @@ import {
   isRetryableReconnectError,
   reconnectDelayMs,
 } from './background-utils.js'
+import {
+  handleMeetingsMenu,
+  handleMeetingsMessage,
+  installMeetingsCommands,
+  installMeetingsMenus,
+  restoreMeetingsBadge,
+} from './meetings/meetings-background.js'
 
 const DEFAULT_PORT = 18792
 
@@ -997,7 +1004,12 @@ chrome.runtime.onInstalled.addListener(() => {
   void chrome.runtime.openOptionsPage()
   chrome.contextMenus.create({ id: 'aillium-stop', title: 'Stop Aillium in this browser', contexts: ['action'] }, () => void chrome.runtime.lastError)
   chrome.contextMenus.create({ id: 'aillium-resume', title: 'Let Aillium use this browser again', contexts: ['action'] }, () => void chrome.runtime.lastError)
+  installMeetingsMenus()
 })
+
+// Meetings: record, transcribe on this device, and sync permitted text to Aillium.
+installMeetingsCommands()
+void restoreMeetingsBadge()
 
 /**
  * Stop: let go of every tab and disconnect, and stay disconnected until the
@@ -1020,7 +1032,8 @@ async function resumeAillium() {
   await ensureRelayConnection().catch(() => scheduleReconnect())
 }
 
-chrome.contextMenus.onClicked.addListener((info) => void whenReady(async () => {
+chrome.contextMenus.onClicked.addListener((info, tab) => void whenReady(async () => {
+  if (handleMeetingsMenu(info, tab)) return
   if (info.menuItemId === 'aillium-stop') await stopAillium()
   if (info.menuItemId === 'aillium-resume') await resumeAillium()
 }))
@@ -1086,6 +1099,7 @@ async function whenReady(fn) {
 // host_permissions and bypasses CORS preflight, so the options page
 // delegates token-validation requests here.
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+  if (handleMeetingsMessage(msg, sendResponse)) return true
   if (msg?.type === 'ailliumStatus') {
     void getHostedSettings().then((settings) =>
       sendResponse({
