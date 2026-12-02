@@ -40,9 +40,16 @@ export async function startRecording(tab, overrides = {}) {
   if (state.recording) throw new Error('A meeting is already being recorded')
   const d = { ...(await defaults()), ...overrides }
   const meetingId = store.uuid()
-  const title = overrides.title || (tab?.title ? tab.title.replace(/\s*[|–-]\s*(Microsoft Teams|Google Meet|Zoom).*$/i, '').slice(0, 200) : 'In-person meeting')
+  const adapterTitle = tab ? (await tabMeeting(tab.id))?.title : null
+  const title = overrides.title || adapterTitle || (tab?.title ? tab.title.replace(/\s*[|–-]\s*(Microsoft Teams|Google Meet|Zoom).*$/i, '').slice(0, 200) : 'In-person meeting')
+  // The meeting page's adapter may already know the call's title and who this person is.
+  const seen = tab ? await tabMeeting(tab.id) : null
   await store.put('meetings', {
     id: meetingId,
+    tabId: tab?.id ?? null,
+    selfName: seen?.selfName || null,
+    participants: seen?.participants || [],
+    speakerTimeline: [],
     title: title || 'Meeting',
     platform: tab ? platformFor(tab.url || '') : 'MICROPHONE',
     privacyMode: d.privacy,
@@ -82,6 +89,7 @@ function openMeetingsPage(hash = '') {
 export function installMeetingsMenus() {
   chrome.contextMenus.create({ id: 'aillium-meeting-record', title: 'Record this meeting with Aillium', contexts: ['page', 'action'] }, () => void chrome.runtime.lastError)
   chrome.contextMenus.create({ id: 'aillium-meeting-stop', title: 'Stop recording the meeting', contexts: ['page', 'action'] }, () => void chrome.runtime.lastError)
+  chrome.contextMenus.create({ id: 'aillium-meetings-panel', title: 'Open the Aillium meeting panel', contexts: ['page', 'action'] }, () => void chrome.runtime.lastError)
   chrome.contextMenus.create({ id: 'aillium-meetings-open', title: 'Open Aillium Meetings', contexts: ['action'] }, () => void chrome.runtime.lastError)
 }
 
@@ -104,6 +112,10 @@ export function handleMeetingsMenu(info, tab) {
     stopRecording().catch(notifyError)
     return true
   }
+  if (info.menuItemId === 'aillium-meetings-panel') {
+    if (!openSidePanel(tab)) openMeetingsPage()
+    return true
+  }
   if (info.menuItemId === 'aillium-meetings-open') {
     openMeetingsPage()
     return true
@@ -118,10 +130,105 @@ export function installMeetingsCommands() {
   })
 }
 
+// ---------- Platform adapters (Meet, Teams, Zoom) and the side panel ----------
+
+const tabKey = (tabId) => `meetingTab:${tabId}`
+
+/** What the adapter last reported for a tab: platform, in call or not, participants, who is speaking. */
+export async function tabMeeting(tabId) {
+  if (tabId == null) return null
+  const got = await chrome.storage.session.get(tabKey(tabId))
+  return got[tabKey(tabId)] || null
+}
+
+async function recordingFor(tabId) {
+  const state = await toOffscreen('meetings:state').catch(() => ({ recording: null }))
+  if (!state.recording) return null
+  const m = await store.get('meetings', state.recording.meetingId)
+  return m && m.tabId === tabId ? { meeting: m, startedAt: state.recording.startedAt } : null
+}
+
+/** A snapshot from the content script on a meeting page. */
+async function onAdapter(snapshot, at, tab) {
+  if (!tab?.id || !snapshot?.platform) return
+  const prev = await tabMeeting(tab.id)
+  const next = { ...snapshot, tabId: tab.id, url: tab.url, updatedAt: at }
+  await chrome.storage.session.set({ [tabKey(tab.id)]: next })
+  // Offer the side panel on meeting tabs.
+  void chrome.sidePanel?.setOptions({ tabId: tab.id, path: 'meetings/sidepanel.html', enabled: true }).catch(() => {})
+
+  const rec = await recordingFor(tab.id)
+  if (rec) {
+    const atMs = Math.max(0, at - rec.startedAt)
+    const speakingChanged = JSON.stringify(prev?.speaking || []) !== JSON.stringify(snapshot.speaking || [])
+    await store.updateMeeting(rec.meeting.id, (m) => {
+      if (snapshot.selfName) m.selfName = snapshot.selfName
+      m.participants = [...new Set([...(m.participants || []), ...(snapshot.participants || [])])].slice(0, 300)
+      if (speakingChanged) m.speakerTimeline = [...(m.speakerTimeline || []), { atMs, speaking: snapshot.speaking || [] }].slice(-20000)
+      if (snapshot.title && (!m.title || m.title === 'Meeting')) m.title = snapshot.title
+    })
+    // The call ended or the page went away: stop, so nothing after the meeting is recorded.
+    if (snapshot.state === 'ENDED' && prev?.state === 'IN_CALL') {
+      await stopRecording().catch(() => {})
+      await store.updateMeeting(rec.meeting.id, (m) => {
+        m.stoppedBy = snapshot.reason === 'page_closed' ? 'MEETING_TAB_CLOSED' : 'MEETING_ENDED'
+      }).catch(() => {})
+    }
+  }
+  // A call just started and nothing is recording: a gentle badge on that tab, never an automatic start.
+  if (snapshot.state === 'IN_CALL' && prev?.state !== 'IN_CALL' && !rec) {
+    void chrome.action.setBadgeText({ tabId: tab.id, text: 'REC?' })
+    void chrome.action.setBadgeBackgroundColor({ tabId: tab.id, color: '#475467' })
+  }
+  if (snapshot.state !== 'IN_CALL' && prev?.state === 'IN_CALL') void chrome.action.setBadgeText({ tabId: tab.id, text: '' })
+}
+
+export function installMeetingsTabWatch() {
+  chrome.tabs.onRemoved.addListener((tabId) => {
+    void (async () => {
+      const rec = await recordingFor(tabId)
+      if (rec) {
+        await stopRecording().catch(() => {})
+        await store.updateMeeting(rec.meeting.id, (m) => {
+          m.stoppedBy = 'MEETING_TAB_CLOSED'
+        }).catch(() => {})
+      }
+      await chrome.storage.session.remove(tabKey(tabId))
+    })()
+  })
+}
+
+/** Opens the side panel for a tab. Must be called straight from a user action (menu, shortcut, click). */
+export function openSidePanel(tab) {
+  if (!tab?.id || !chrome.sidePanel?.open) return false
+  void chrome.sidePanel.setOptions({ tabId: tab.id, path: 'meetings/sidepanel.html', enabled: true })
+  chrome.sidePanel.open({ tabId: tab.id }).catch((err) => console.warn('Aillium side panel:', err))
+  return true
+}
+
 /** Messages from the Meetings page. */
-export function handleMeetingsMessage(msg, sendResponse) {
+export function handleMeetingsMessage(msg, sendResponse, sender) {
   if (typeof msg?.type !== 'string' || !msg.type.startsWith('meetings:') || msg.target === 'offscreen') return false
+  if (msg.type === 'meetings:adapter') {
+    // From a content script: the sender's tab is the meeting tab. Nothing to answer.
+    onAdapter(msg.snapshot, Number(msg.at) || Date.now(), sender?.tab).catch((err) => console.warn('Aillium Meetings adapter:', err))
+    return false
+  }
+  // Only extension pages may control recording; content scripts can only report.
+  if (sender?.tab && !String(sender.url || '').startsWith(chrome.runtime.getURL(''))) return false
   const run = async () => {
+    if (msg.type === 'meetings:panel:tab') {
+      const tab = msg.tabId ? await chrome.tabs.get(msg.tabId).catch(() => null) : (await chrome.tabs.query({ active: true, lastFocusedWindow: true }))[0]
+      const state = await toOffscreen('meetings:state').catch(() => ({ recording: null }))
+      return { tab: tab ? { id: tab.id, title: tab.title, url: tab.url } : null, meeting: tab ? await tabMeeting(tab.id) : null, recording: state.recording }
+    }
+    if (msg.type === 'meetings:panel:recordTab') {
+      const tab = await chrome.tabs.get(msg.tabId)
+      const r = await startRecording(tab, msg.options || {})
+      void chrome.action.setBadgeText({ tabId: tab.id, text: '' })
+      setRecordingBadge(true)
+      return r
+    }
     if (msg.type === 'meetings:bg:settings') {
       const allowed = ['pairingCode', 'ailliumApi', 'meetingsRetainDays'].filter((k) => (msg.keys || []).includes(k))
       return { settings: await chrome.storage.local.get(allowed) }

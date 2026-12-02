@@ -6,7 +6,7 @@ import { LocalWhisper, LocalVad, transcribeChannel, SAMPLE_RATE } from './local-
 import * as models from './models.js'
 import * as store from './store.js'
 import * as api from './api.js'
-import { mergeChannels, speakerFor } from './transcript.js'
+import { mergeChannels, nameSpeakers, speakerFor } from './transcript.js'
 
 ort.env.wasm.wasmPaths = chrome.runtime.getURL('vendor/onnxruntime-web/')
 // Threads need cross-origin isolation (set in manifest.json); fall back to one thread without it.
@@ -241,7 +241,7 @@ export async function sync(meetingId) {
       for (const [field, kind] of versions) {
         const t = m[field]
         if (!t?.segments?.length || m.uploaded?.[field]) continue
-        await api.uploadTranscript(remoteId, { contract: api.TRANSCRIPT_CONTRACT, kind, engine: 'onnxruntime-web', model: t.model, language: m.language || 'en', segments: t.segments.slice(0, 6000) })
+        await api.uploadTranscript(remoteId, { contract: api.TRANSCRIPT_CONTRACT, kind, engine: 'onnxruntime-web', model: t.model, language: m.language || 'en', segments: nameSpeakers(t.segments, { timeline: m.speakerTimeline, selfName: m.selfName }).slice(0, 6000) })
         patch.uploaded = { ...(m.uploaded || {}), ...(patch.uploaded || {}), [field]: true }
       }
       for (const mk of m.markers || []) {

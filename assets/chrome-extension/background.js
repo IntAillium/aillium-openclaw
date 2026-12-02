@@ -12,6 +12,7 @@ import {
   handleMeetingsMessage,
   installMeetingsCommands,
   installMeetingsMenus,
+  installMeetingsTabWatch,
   restoreMeetingsBadge,
 } from './meetings/meetings-background.js'
 
@@ -1009,6 +1010,7 @@ chrome.runtime.onInstalled.addListener(() => {
 
 // Meetings: record, transcribe on this device, and sync permitted text to Aillium.
 installMeetingsCommands()
+installMeetingsTabWatch()
 void restoreMeetingsBadge()
 
 /**
@@ -1099,7 +1101,7 @@ async function whenReady(fn) {
 // host_permissions and bypasses CORS preflight, so the options page
 // delegates token-validation requests here.
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
-  if (handleMeetingsMessage(msg, sendResponse)) return true
+  if (handleMeetingsMessage(msg, sendResponse, _sender)) return true
   if (msg?.type === 'ailliumStatus') {
     void getHostedSettings().then((settings) =>
       sendResponse({

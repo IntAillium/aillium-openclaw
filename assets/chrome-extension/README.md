@@ -52,3 +52,20 @@ Meetings, Settings). If the code is revoked in Aillium, sync stops immediately.
 
 Limits today: Chrome runs the Whisper family only (Parakeet and Moonshine run on Illium and desktop); speakers
 inside the tab audio are not separated yet (the tab is "Speaker 2"); vocabulary biasing is not used yet.
+
+## Meeting side panel and platform adapters
+
+On Google Meet, Microsoft Teams and Zoom web calls, a small content script (`meetings/adapters.js`)
+reads what the page already shows: whether you are in the call, who is in it and who is speaking.
+It never reads chat and never clicks anything. Caption blocks are used only for the speaker's name.
+
+- Right-click the meeting page and choose **Open the Aillium meeting panel** for the side panel. It shows
+  the call, the people in it, a Record button and the live transcript.
+- Recording never starts on its own. A `REC?` badge appears on a tab when a call starts.
+- Recording stops by itself when the call ends or the meeting tab closes.
+- Transcript lines get real names. The microphone is you; tab audio gets the name of whoever the page
+  showed as speaking for most of that line, and keeps "Speaker 2" when that is unclear.
+
+Check the adapters against saved page shapes with `node assets/chrome-extension/meetings/tools/adapters-check.mjs`.
+Platforms change their pages often: when a check against a real call fails, save a new fixture (with names
+replaced) and update the selectors.

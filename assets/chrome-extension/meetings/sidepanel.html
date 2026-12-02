@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en-GB">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Aillium meeting panel</title>
+    <link rel="stylesheet" href="meetings.css" />
+    <link rel="stylesheet" href="sidepanel.css" />
+  </head>
+  <body>
+    <main class="sp">
+      <header class="sp-head">
+        <img src="../icons/icon32.png" alt="" width="20" height="20" />
+        <strong>Aillium</strong>
+        <span id="platform" class="sp-chip"></span>
+        <span id="call-state" class="sp-chip"></span>
+      </header>
+      <div id="banner" class="banner" hidden></div>
+      <section class="card" id="call">
+        <h2 id="call-title">No meeting in this tab</h2>
+        <p class="hint" id="call-hint">Open a Google Meet, Microsoft Teams or Zoom web meeting. This panel follows the tab you are on.</p>
+        <div class="row" id="controls"></div>
+      </section>
+      <section class="card" id="people" hidden>
+        <h2>In the call <span id="people-count" class="hint"></span></h2>
+        <p class="hint" id="speaking"></p>
+        <ul id="people-list" class="sp-people"></ul>
+      </section>
+      <section class="card" id="live" hidden>
+        <h2>Live transcript</h2>
+        <p class="hint">Transcribed on this computer. Names come from who the meeting page showed as speaking.</p>
+        <div id="segments" class="segs sp-segs"></div>
+      </section>
+      <p class="hint sp-foot">Audio never leaves this computer. Only the transcript text your privacy setting allows is sent to Aillium. <a href="meetings.html" target="_blank">All meetings</a></p>
+    </main>
+    <script type="module" src="sidepanel.js"></script>
+  </body>
+</html>

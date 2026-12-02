@@ -1,0 +1,11 @@
+.sp { padding: 12px; display: grid; gap: 10px; }
+.sp-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.sp-chip { font-size: 12px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border); color: var(--muted); }
+.sp-chip:empty { display: none; }
+.sp-chip.live { color: #fff; background: var(--danger); border-color: transparent; }
+.sp-chip.incall { color: var(--ok); border-color: currentColor; }
+.sp-people { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: 13px; }
+.sp-people li.speaking { font-weight: 600; color: var(--accent); }
+.sp-segs { max-height: 50vh; overflow: auto; }
+.sp-foot { margin: 0; }
+.sp .card { padding: 12px; }

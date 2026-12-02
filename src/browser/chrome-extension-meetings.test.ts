@@ -44,6 +44,10 @@ const asr = (await import("../../assets/chrome-extension/meetings/local-asr.js")
 };
 const transcript = (await import("../../assets/chrome-extension/meetings/transcript.js")) as {
   mergeChannels: (s: Segment[]) => Segment[];
+  nameSpeakers: (
+    s: Segment[],
+    o: { timeline?: Array<{ atMs: number; speaking: string[] }>; selfName?: string | null },
+  ) => Segment[];
   speakerFor: (c: string) => string;
 };
 const models = (await import("../../assets/chrome-extension/meetings/models.js")) as {
@@ -202,5 +206,46 @@ describe("meeting platforms and API address", () => {
     expect(api.validApi("https://api.aillium.cloud/x")).toBe("https://api.aillium.cloud");
     expect(api.validApi("http://127.0.0.1:3999")).toBe("http://127.0.0.1:3999");
     expect(() => api.validApi("http://api.aillium.cloud")).toThrow();
+  });
+});
+
+describe("speaker names from the meeting page", () => {
+  const seg = (id: string, channel: string, startMs: number, endMs: number): Segment => ({
+    id,
+    channel,
+    startMs,
+    endMs,
+    speaker: channel === "TAB" ? "Speaker 2" : "Speaker 1",
+    text: "synthetic",
+  });
+  const timeline = [
+    { atMs: 0, speaking: ["Rhianne Test"] },
+    { atMs: 5000, speaking: ["Pat Guest"] },
+    { atMs: 9000, speaking: ["Rhianne Test", "Pat Guest"] },
+    { atMs: 12000, speaking: [] },
+  ];
+
+  it("names the microphone after this person and tab speech after whoever the page showed speaking", () => {
+    const out = transcript.nameSpeakers(
+      [seg("a", "MIC", 0, 1000), seg("b", "TAB", 500, 4500), seg("c", "TAB", 5200, 8800)],
+      { timeline, selfName: "Antz Osei" },
+    );
+    expect(out.map((s) => s.speaker)).toEqual(["Antz Osei", "Rhianne Test", "Pat Guest"]);
+  });
+
+  it("keeps the anonymous label when two people talk at once or nobody was shown", () => {
+    const out = transcript.nameSpeakers([seg("d", "TAB", 9100, 11900), seg("e", "TAB", 12500, 14000)], { timeline });
+    expect(out.map((s) => s.speaker)).toEqual(["Speaker 2", "Speaker 2"]);
+  });
+
+  it("needs one person for most of the segment, and ignores this person in the tab", () => {
+    const mostly = transcript.nameSpeakers([seg("f", "TAB", 3000, 6000)], { timeline });
+    expect(mostly[0].speaker).toBe("Rhianne Test");
+    const self = transcript.nameSpeakers([seg("g", "TAB", 0, 1000)], {
+      timeline: [{ atMs: 0, speaking: ["Antz Osei"] }],
+      selfName: "Antz Osei",
+    });
+    expect(self[0].speaker).toBe("Speaker 2");
+    expect(transcript.nameSpeakers([seg("h", "MIC", 0, 10)], {})[0].speaker).toBe("Speaker 1");
   });
 });

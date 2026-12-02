@@ -1,6 +1,7 @@
 import * as store from './store.js'
 import * as models from './models.js'
 import * as api from './api.js'
+import { nameSpeakers } from './transcript.js'
 
 const $ = (id) => document.getElementById(id)
 const PORTAL = 'https://app.aillium.cloud'
@@ -142,12 +143,12 @@ async function select(id) {
       !m.audioDeleted && bytes ? el('button', { class: 'danger', onclick: () => deleteAudio(m) }, 'Delete audio') : null,
       el('button', { class: 'danger', onclick: () => deleteMeeting(m) }, 'Delete from this computer'),
     ),
-    t ? segmentsView(t.segments) : el('p', { class: 'hint' }, installed.length ? 'No transcript yet.' : 'Install a speech model in Local Intelligence to transcribe this meeting on this computer.'),
+    t ? segmentsView(nameSpeakers(t.segments, { timeline: m.speakerTimeline, selfName: m.selfName })) : el('p', { class: 'hint' }, installed.length ? 'No transcript yet.' : 'Install a speech model in Local Intelligence to transcribe this meeting on this computer.'),
   )
 }
 
 function exportText(m, t) {
-  const lines = [`${m.title}`, `${ukDate(m.startedAt)}`, '', ...t.segments.map((s) => `[${clock(s.startMs)}] ${s.speaker}: ${s.text}`)]
+  const lines = [`${m.title}`, `${ukDate(m.startedAt)}`, '', ...nameSpeakers(t.segments, { timeline: m.speakerTimeline, selfName: m.selfName }).map((s) => `[${clock(s.startMs)}] ${s.speaker}: ${s.text}`)]
   const url = URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/plain' }))
   el('a', { href: url, download: `${m.title.replace(/[^\w -]+/g, '').slice(0, 60) || 'meeting'}.txt` }).click()
   setTimeout(() => URL.revokeObjectURL(url), 5000)
