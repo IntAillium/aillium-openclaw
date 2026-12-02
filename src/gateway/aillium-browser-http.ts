@@ -1,4 +1,3 @@
-import { operatorControlSchema, OperatorControlError, runOperatorControl } from "../browser/operator-control.js";
 import { readFile, unlink } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
@@ -7,7 +6,16 @@ import {
   createBrowserControlContext,
   startBrowserControlServiceFromConfig,
 } from "../browser/control-service.js";
+import {
+  operatorControlSchema,
+  OperatorControlError,
+  runOperatorControl,
+} from "../browser/operator-control.js";
 import { createBrowserRouteDispatcher } from "../browser/routes/dispatcher.js";
+import {
+  AILLIUM_BROWSER_STREAM_PATH,
+  handleAilliumBrowserStream,
+} from "./aillium-browser-stream.js";
 import { AILLIUM_CHROME_STATUS_PATH, sendAilliumChromeStatus } from "./aillium-chrome-bridge.js";
 import { readJsonBodyOrError, sendMethodNotAllowed } from "./http-common.js";
 import { getBearerToken } from "./http-utils.js";
@@ -43,6 +51,11 @@ const overlayBodySchema = z.object({
   profile: z.string().min(1).max(128).optional(),
   onlyIfActive: z.boolean().optional(),
 });
+
+function isCaptureNoLaunchEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  const value = env.AILLIUM_BROWSER_CAPTURE_NO_LAUNCH;
+  return value === "1" || value === "true";
+}
 
 function sendJson(res: ServerResponse, status: number, body: unknown): void {
   res.statusCode = status;
@@ -154,6 +167,18 @@ export async function handleAilliumBrowserRequest(
   if (requestPath === AILLIUM_BROWSER_OVERLAY_PATH) {
     return await handleOverlay(req, res);
   }
+  if (requestPath === AILLIUM_BROWSER_STREAM_PATH) {
+    if (req.method !== "GET") {
+      sendMethodNotAllowed(res, "GET");
+      return true;
+    }
+    if (!isAuthorized(req)) {
+      sendJson(res, 401, { error: "Unauthorized" });
+      return true;
+    }
+    await handleAilliumBrowserStream(req, res, new URL(req.url ?? "/", "http://localhost"));
+    return true;
+  }
   if (requestPath === AILLIUM_CHROME_STATUS_PATH) {
     if (req.method !== "GET") {
       sendMethodNotAllowed(res, "GET");
@@ -166,7 +191,10 @@ export async function handleAilliumBrowserRequest(
     sendAilliumChromeStatus(res);
     return true;
   }
-  if (requestPath !== AILLIUM_BROWSER_CAPTURE_PATH && requestPath !== "/api/aillium/browser/control") {
+  if (
+    requestPath !== AILLIUM_BROWSER_CAPTURE_PATH &&
+    requestPath !== "/api/aillium/browser/control"
+  ) {
     return false;
   }
   if (req.method !== "POST") {
@@ -206,11 +234,25 @@ export async function handleAilliumBrowserRequest(
       return true;
     }
 
-    const dispatcher = createBrowserRouteDispatcher(createBrowserControlContext());
+    const controlContext = createBrowserControlContext();
+    // Aillium: with AILLIUM_BROWSER_CAPTURE_NO_LAUNCH=1 the live view never
+    // starts Chrome; it reports "not running" until the agent opens a page.
+    if (isCaptureNoLaunchEnabled()) {
+      const reachable = await controlContext
+        .forProfile(body.profile)
+        .isHttpReachable(300)
+        .catch(() => false);
+      if (!reachable) {
+        sendJson(res, 200, { available: false, running: false, error: "Browser is not running" });
+        return true;
+      }
+    }
+    const dispatcher = createBrowserRouteDispatcher(controlContext);
     const capture = await dispatcher.dispatch({
       method: "POST",
       path: "/screenshot",
-      query: body.profile ? { profile: body.profile } : undefined,
+      // aillium_observer: live-view captures don't count as browser use.
+      query: { ...(body.profile ? { profile: body.profile } : {}), aillium_observer: "1" },
       body: {
         type: "jpeg",
         fullPage: false,
@@ -262,7 +304,8 @@ export async function handleAilliumBrowserRequest(
   } catch (error) {
     sendJson(res, error instanceof OperatorControlError ? error.status : 503, {
       available: false,
-      error: error instanceof OperatorControlError ? error.message : "Browser connection unavailable",
+      error:
+        error instanceof OperatorControlError ? error.message : "Browser connection unavailable",
     });
     return true;
   }

@@ -123,7 +123,7 @@ describe("Aillium browser observer HTTP route", () => {
     expect(mocks.dispatch).toHaveBeenCalledWith({
       method: "POST",
       path: "/screenshot",
-      query: { profile: "aillium" },
+      query: { profile: "aillium", aillium_observer: "1" },
       body: { type: "jpeg", fullPage: false },
       signal: expect.any(AbortSignal),
     });
