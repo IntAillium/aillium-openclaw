@@ -8,6 +8,7 @@ type BackgroundUtilsModule = {
   parseBootstrapConfig: (
     raw: unknown,
   ) => { pairingCode: string; ailliumServer: string; ailliumApi: string | null } | null;
+  sanitizeMeetingsDefaults: (raw: unknown) => Record<string, unknown> | null;
   deriveRelayToken: (gatewayToken: string, port: number) => Promise<string>;
   isLastRemainingTab: (
     allTabs: Array<{ id?: number | undefined } | null | undefined>,
@@ -46,6 +47,7 @@ const {
   isRetryableReconnectError,
   parseBootstrapConfig,
   reconnectDelayMs,
+  sanitizeMeetingsDefaults,
 } = await loadBackgroundUtils();
 
 describe("chrome extension background utils", () => {
@@ -192,5 +194,22 @@ describe("chrome extension background utils", () => {
     expect(isAllowedPortalSenderUrl("https://app.aillium.cloud/settings/aillium-bridge")).toBe(true);
     expect(isAllowedPortalSenderUrl("http://localhost:3001/settings/aillium-bridge")).toBe(true);
     expect(isAllowedPortalSenderUrl("https://evil.example.com/")).toBe(false);
+
+    expect(
+      sanitizeMeetingsDefaults({
+        privacy: "RESTRICTED",
+        profile: "BALANCED",
+        language: "en",
+        mic: false,
+        retainDays: 30,
+      }),
+    ).toEqual({
+      meetingsPrivacy: "RESTRICTED",
+      meetingsProfile: "BALANCED",
+      meetingsLanguage: "en",
+      meetingsMic: false,
+      meetingsRetainDays: 30,
+    });
+    expect(sanitizeMeetingsDefaults({ privacy: "INVALID" })).toBeNull();
   });
 });

@@ -1,5 +1,6 @@
-// Lightweight content script that lets Aillium Portal detect Aillium Bridge
-// and automatically pair it on user action without exposing the pairing code.
+// Lightweight content script that lets Aillium Portal detect Aillium Bridge,
+// pair it on user action without exposing the pairing code, and manage live
+// browser control and local meeting preferences.
 
 const CHANNEL = 'aillium-bridge-portal'
 
@@ -12,6 +13,31 @@ function postToPage(payload) {
     },
     window.location.origin,
   )
+}
+
+async function forwardAction(requestId, message) {
+  try {
+    const res = await chrome.runtime.sendMessage(message)
+    if (res && res.ok === false) {
+      postToPage({
+        requestId,
+        ok: false,
+        error: res.error || 'Aillium Bridge could not complete this request.',
+      })
+      return
+    }
+    postToPage({
+      requestId,
+      ok: true,
+      data: res,
+    })
+  } catch (err) {
+    postToPage({
+      requestId,
+      ok: false,
+      error: err instanceof Error ? err.message : String(err),
+    })
+  }
 }
 
 async function handlePageMessage(event) {
@@ -28,7 +54,15 @@ async function handlePageMessage(event) {
       postToPage({
         requestId,
         ok: true,
-        data: res || { installed: true, version: chrome.runtime.getManifest().version, paired: false, connected: false, stopped: false, tabs: 0 },
+        data: res || {
+          installed: true,
+          version: chrome.runtime.getManifest().version,
+          paired: false,
+          connected: false,
+          stopped: false,
+          tabs: 0,
+          attachedTabs: [],
+        },
       })
     } catch (err) {
       postToPage({
@@ -68,6 +102,48 @@ async function handlePageMessage(event) {
         error: err instanceof Error ? err.message : String(err),
       })
     }
+    return
+  }
+
+  if (action === 'stop') {
+    await forwardAction(requestId, { type: 'ailliumBridgePortalControl', command: 'stop' })
+    return
+  }
+
+  if (action === 'resume') {
+    await forwardAction(requestId, { type: 'ailliumBridgePortalControl', command: 'resume' })
+    return
+  }
+
+  if (action === 'detachTab') {
+    await forwardAction(requestId, {
+      type: 'ailliumBridgePortalControl',
+      command: 'detachTab',
+      tabId: msg.tabId,
+    })
+    return
+  }
+
+  if (action === 'openOptions') {
+    await forwardAction(requestId, { type: 'ailliumBridgePortalControl', command: 'openOptions' })
+    return
+  }
+
+  if (action === 'openMeetings') {
+    await forwardAction(requestId, {
+      type: 'ailliumBridgePortalControl',
+      command: 'openMeetings',
+      section: msg.section,
+    })
+    return
+  }
+
+  if (action === 'saveMeetingsDefaults') {
+    await forwardAction(requestId, {
+      type: 'ailliumBridgePortalControl',
+      command: 'saveMeetingsDefaults',
+      defaults: msg.defaults,
+    })
   }
 }
 

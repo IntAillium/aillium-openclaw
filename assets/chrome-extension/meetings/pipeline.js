@@ -45,10 +45,26 @@ export async function catalogue() {
     await store.setSetting('catalogue', ctx.models)
     await store.setSetting('serverPrivacy', ctx.privacyMode)
     await store.setSetting('account', { user: ctx.user, organisation: ctx.organisation })
+    void vocabularyTerms(true).catch(() => {})
     return ctx.models
   } catch (err) {
     if (cached) return cached
     throw err
+  }
+}
+
+export async function vocabularyTerms(forceRefresh = false) {
+  const cached = await store.setting('vocabularyCache', null)
+  if (!forceRefresh && cached?.terms && Date.now() - (cached.fetchedAt || 0) < 30 * 60 * 1000) {
+    return cached.terms
+  }
+  try {
+    const res = await api.vocabulary()
+    const terms = Array.isArray(res?.terms) ? res.terms : []
+    await store.setSetting('vocabularyCache', { terms, fetchedAt: Date.now() })
+    return terms
+  } catch {
+    return cached?.terms || []
   }
 }
 
@@ -98,6 +114,7 @@ export class LivePass {
     try {
       const w = await whisper(this.modelId)
       const v = await vad()
+      const vocab = await vocabularyTerms()
       for (const [channel, b] of this.buffers) {
         const seconds = b.length / SAMPLE_RATE
         if (!final && seconds < 8) continue
@@ -110,7 +127,7 @@ export class LivePass {
         // Keep the last 2 s (it may hold the start of an unfinished sentence) unless finishing.
         const keep = final ? 0 : Math.min(audio.length, 2 * SAMPLE_RATE)
         const take = audio.subarray(0, audio.length - keep)
-        const segs = await transcribeChannel(w, take, { channel, speaker: speakerFor(channel), vad: v, language: this.language, idPrefix: `l${channel[0]}${this.counter++}-` })
+        const segs = await transcribeChannel(w, take, { channel, speaker: speakerFor(channel), vad: v, language: this.language, vocabulary: vocab, idPrefix: `l${channel[0]}${this.counter++}-` })
         const shifted = segs.map((s) => ({ ...s, startMs: s.startMs + b.startMs, endMs: s.endMs + b.startMs }))
         b.parts = keep ? [audio.slice(audio.length - keep)] : []
         b.startMs += Math.round((take.length / SAMPLE_RATE) * 1000)
@@ -165,6 +182,7 @@ export async function refine(meetingId, { modelId } = {}) {
     })
     const w = await whisper(id)
     const v = await vad()
+    const vocab = await vocabularyTerms()
     const channels = await store.audioChannels(meetingId)
     const all = []
     for (const channel of channels) {
@@ -175,6 +193,7 @@ export async function refine(meetingId, { modelId } = {}) {
         speaker: speakerFor(channel),
         vad: v,
         language: meeting.language || 'en',
+        vocabulary: vocab,
         idPrefix: `r${channel[0]}`,
         signal: ctl.signal,
         onProgress: (p) => void store.updateMeeting(meetingId, (m) => {

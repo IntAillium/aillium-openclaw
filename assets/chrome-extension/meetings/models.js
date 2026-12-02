@@ -2,10 +2,36 @@
 // the device-aware model choice. The catalogue lists the same sherpa-onnx exports for Chrome and Illium.
 
 import * as store from './store.js'
+import * as api from './api.js'
 
 /** Chrome runs the Whisper family and Silero VAD through ONNX Runtime Web (see local-asr.js). */
 export function runsInChrome(entry) {
   return (entry.role === 'asr' && String(entry.id).startsWith('whisper-')) || entry.role === 'vad'
+}
+
+/**
+ * Prefer Aillium Core's authenticated model proxy when paired so Silero VAD and
+ * Whisper weights carry Cross-Origin-Resource-Policy: cross-origin under MV3 COEP,
+ * with automatic fallback to the catalogue's direct upstream URL.
+ */
+export function resolveModelDownloadTargets(entry, file, conn) {
+  const directUrl = `${entry.source.baseUrl.replace(/\/$/, '')}/${file.path}`
+  if (conn?.paired && conn.pairingCode && conn.api) {
+    try {
+      const origin = api.validApi(conn.api)
+      return [
+        {
+          url: `${origin}/meetings/device/chrome/models/${encodeURIComponent(entry.id)}/${encodeURIComponent(file.name)}`,
+          headers: { Authorization: `AilliumChrome ${conn.pairingCode}` },
+          proxied: true,
+        },
+        { url: directUrl, headers: {}, proxied: false },
+      ]
+    } catch {
+      // Fall back to direct URL if API origin is invalid.
+    }
+  }
+  return [{ url: directUrl, headers: {}, proxied: false }]
 }
 
 const PART_BYTES = 8 * 1024 * 1024
@@ -52,10 +78,12 @@ async function dropParts(key) {
  */
 export async function download(entry, { onProgress, signal } = {}) {
   const total = modelBytes(entry)
+  const conn = await api.connection().catch(() => ({ paired: false }))
   let doneBytes = 0
   for (const file of entry.files) {
     const key = fileKey(entry, file)
-    const url = `${entry.source.baseUrl.replace(/\/$/, '')}/${file.path}`
+    const targets = resolveModelDownloadTargets(entry, file, conn)
+    let targetIndex = 0
     const parts = await partsFor(key)
     let have = parts.reduce((n, p) => n + p.data.byteLength, 0)
     doneBytes += have
@@ -63,7 +91,26 @@ export async function download(entry, { onProgress, signal } = {}) {
     while (have < file.bytes) {
       if (signal?.aborted) throw new DOMException('Download paused', 'AbortError')
       const end = Math.min(file.bytes, have + PART_BYTES) - 1
-      const res = await fetch(url, { headers: { Range: `bytes=${have}-${end}` }, signal, cache: 'no-store' })
+      let res
+      try {
+        const active = targets[targetIndex]
+        res = await fetch(active.url, {
+          headers: { ...active.headers, Range: `bytes=${have}-${end}` },
+          signal,
+          cache: 'no-store',
+        })
+        if (targetIndex === 0 && targets.length > 1 && (res.status === 404 || res.status === 502 || res.status === 503)) {
+          targetIndex = 1
+          continue
+        }
+      } catch (err) {
+        if (err?.name === 'AbortError') throw err
+        if (targetIndex === 0 && targets.length > 1) {
+          targetIndex = 1
+          continue
+        }
+        throw err
+      }
       if (res.status !== 206 && !(res.status === 200 && have === 0)) throw new Error(`Download failed (${res.status}) for ${file.name}`)
       const data = await res.arrayBuffer()
       // A server that ignores Range returns the whole file once; store it as a single part.

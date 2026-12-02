@@ -48,13 +48,20 @@ function banner(text) {
 }
 
 // ---------- Tabs ----------
+function activateTab(tabId) {
+  const target = ['meetings', 'local', 'settings'].includes(tabId) ? tabId : 'meetings'
+  for (const b of document.querySelectorAll('[role=tab]')) {
+    b.setAttribute('aria-selected', String(b.dataset.tab === target))
+  }
+  for (const t of ['meetings', 'local', 'settings']) {
+    $(`tab-${t}`).hidden = t !== target
+  }
+  if (target === 'local') void renderLocal()
+  if (target === 'settings') void renderSettings()
+}
+
 for (const btn of document.querySelectorAll('[role=tab]')) {
-  btn.addEventListener('click', () => {
-    for (const b of document.querySelectorAll('[role=tab]')) b.setAttribute('aria-selected', String(b === btn))
-    for (const t of ['meetings', 'local', 'settings']) $(`tab-${t}`).hidden = t !== btn.dataset.tab
-    if (btn.dataset.tab === 'local') void renderLocal()
-    if (btn.dataset.tab === 'settings') void renderSettings()
-  })
+  btn.addEventListener('click', () => activateTab(btn.dataset.tab))
 }
 
 // ---------- Meetings ----------
@@ -287,6 +294,43 @@ $('measure').addEventListener('click', async () => {
   void renderLocal()
 })
 
+$('quick-setup').addEventListener('click', async () => {
+  const btn = $('quick-setup')
+  btn.disabled = true
+  try {
+    $('measure-out').textContent = 'Checking model catalogue…'
+    const ctx = await api.context()
+    await store.setSetting('catalogue', ctx.models)
+    await store.setSetting('serverPrivacy', ctx.privacyMode)
+    await store.setSetting('account', { user: ctx.user, organisation: ctx.organisation })
+    const usable = ctx.models.models.filter(models.runsInChrome)
+    const vadEntry = usable.find((e) => e.role === 'vad')
+    const starterAsr =
+      usable.find((e) => e.id === 'whisper-tiny') ||
+      usable.filter((e) => e.role === 'asr').sort((a, b) => models.modelBytes(a) - models.modelBytes(b))[0]
+    for (const entry of [vadEntry, starterAsr].filter(Boolean)) {
+      if (await models.isInstalled(entry.id)) continue
+      $('measure-out').textContent = `Downloading ${entry.family || entry.id}…`
+      await models.download(entry, {
+        onProgress: (p) => {
+          $('measure-out').textContent = `Downloading ${entry.family || entry.id}: ${mb(p.bytes)} of ${mb(p.total)}…`
+        },
+      })
+      await renderLocal()
+    }
+    $('measure-out').textContent = 'Measuring device speed…'
+    const r = await send('meetings:page:measure')
+    $('measure-out').textContent = `Ready to record — ${r.rtf.toFixed(2)}× real time with ${r.model}`
+    banner('')
+  } catch (e) {
+    banner(e.message)
+    $('measure-out').textContent = e.message
+  } finally {
+    btn.disabled = false
+    void renderLocal()
+  }
+})
+
 // ---------- Settings ----------
 async function renderSettings() {
   const s = await chrome.storage.local.get(['meetingsPrivacy', 'meetingsProfile', 'meetingsMic', 'meetingsLanguage', 'meetingsRetainDays', 'ailliumApi'])
@@ -343,8 +387,10 @@ setInterval(() => void renderRecorder(), 1000)
 
 ;(async () => {
   const err = await store.setting('lastError', null)
-  if (location.hash === '#error' && err) banner(err.message)
+  const hash = location.hash.replace(/^#/, '')
+  if (hash === 'error' && err) banner(err.message)
   if (err) await store.setSetting('lastError', null)
+  if (hash === 'local' || hash === 'settings') activateTab(hash)
   void chrome.action.setBadgeText({ text: '' })
   await refresh()
   const state = await send('meetings:page:state').catch(() => ({}))
