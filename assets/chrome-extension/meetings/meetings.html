@@ -14,16 +14,16 @@
           <h1>Aillium Meetings</h1>
           <p class="subtitle">Recorded and transcribed on this computer. Audio never leaves Chrome.</p>
         </div>
-        <nav class="tabs" role="tablist">
-          <button role="tab" data-tab="meetings" aria-selected="true">Meetings</button>
-          <button role="tab" data-tab="local" aria-selected="false">Local Intelligence</button>
-          <button role="tab" data-tab="settings" aria-selected="false">Settings</button>
+        <nav class="tabs" role="tablist" aria-label="Aillium Meetings sections">
+          <button type="button" role="tab" id="tab-btn-meetings" data-tab="meetings" aria-selected="true">Meetings</button>
+          <button type="button" role="tab" id="tab-btn-local" data-tab="local" aria-selected="false">Local Intelligence</button>
+          <button type="button" role="tab" id="tab-btn-settings" data-tab="settings" aria-selected="false">Settings</button>
         </nav>
       </header>
 
       <div id="banner" class="banner" hidden></div>
 
-      <section id="tab-meetings" class="grid">
+      <section id="tab-meetings" role="tabpanel" aria-labelledby="tab-btn-meetings" class="grid">
         <div class="card" id="recorder">
           <h2>Record</h2>
           <div id="recording-state" class="row"></div>
@@ -44,12 +44,13 @@
         <div class="card" id="detail" hidden></div>
       </section>
 
-      <section id="tab-local" class="grid" hidden>
+      <section id="tab-local" role="tabpanel" aria-labelledby="tab-btn-local" class="grid" hidden>
         <div class="card">
           <h2>This device</h2>
           <div id="device" class="kv"></div>
           <div class="row">
-            <button id="measure">Measure this device</button>
+            <button type="button" id="quick-setup" class="primary">Quick setup (VAD + Whisper tiny &amp; measure)</button>
+            <button type="button" id="measure">Measure this device</button>
             <span id="measure-out" class="hint"></span>
           </div>
         </div>
@@ -61,7 +62,7 @@
         </div>
       </section>
 
-      <section id="tab-settings" class="grid" hidden>
+      <section id="tab-settings" role="tabpanel" aria-labelledby="tab-btn-settings" class="grid" hidden>
         <div class="card">
           <h2>Defaults for new meetings</h2>
           <label>Privacy

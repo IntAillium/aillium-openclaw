@@ -41,6 +41,7 @@ const asr = (await import("../../assets/chrome-extension/meetings/local-asr.js")
   onnxMetadata: (b: Uint8Array) => Record<string, string>;
   melFilters: (n: number) => Float32Array;
   logMel: (s: Float32Array, n: number) => Float32Array;
+  applyVocabularyTerms: (text: string, terms: string[]) => string;
 };
 const transcript = (await import("../../assets/chrome-extension/meetings/transcript.js")) as {
   mergeChannels: (s: Segment[]) => Segment[];
@@ -54,6 +55,11 @@ const models = (await import("../../assets/chrome-extension/meetings/models.js")
     max?: string,
   ) => { live: Entry | null; deferred: Entry | null; reason: string | null };
   runsInChrome: (e: { id: string; role: string }) => boolean;
+  resolveModelDownloadTargets: (
+    entry: { id: string; source: { baseUrl: string } },
+    file: { name: string; path: string },
+    conn?: { paired?: boolean; pairingCode?: string; api?: string },
+  ) => Array<{ url: string; headers: Record<string, string>; proxied: boolean }>;
 };
 const api = (await import("../../assets/chrome-extension/meetings/api.js")) as {
   platformFor: (url: string) => string;
@@ -202,5 +208,30 @@ describe("meeting platforms and API address", () => {
     expect(api.validApi("https://api.aillium.cloud/x")).toBe("https://api.aillium.cloud");
     expect(api.validApi("http://127.0.0.1:3999")).toBe("http://127.0.0.1:3999");
     expect(() => api.validApi("http://api.aillium.cloud")).toThrow();
+  });
+
+  it("prefers the authenticated Core model proxy when paired and falls back to upstream", () => {
+    const targets = models.resolveModelDownloadTargets(
+      { id: "silero-vad", source: { baseUrl: "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models" } },
+      { name: "silero_vad.onnx", path: "silero_vad.onnx" },
+      { paired: true, pairingCode: "ach_test12345678", api: "https://api.aillium.cloud" },
+    );
+    expect(targets).toHaveLength(2);
+    expect(targets[0]).toEqual({
+      url: "https://api.aillium.cloud/meetings/device/chrome/models/silero-vad/silero_vad.onnx",
+      headers: { Authorization: "AilliumChrome ach_test12345678" },
+      proxied: true,
+    });
+    expect(targets[1].proxied).toBe(false);
+  });
+
+  it("canonicalises custom business vocabulary terms without touching partial words", () => {
+    const out = asr.applyVocabularyTerms(
+      "Let us connect intaillium and rehabsync with openclaw for anthony osei today.",
+      ["IntAillium", "RehabSync", "OpenClaw", "Anthony Osei", "Int"],
+    );
+    expect(out).toBe(
+      "Let us connect IntAillium and RehabSync with OpenClaw for Anthony Osei today.",
+    );
   });
 });

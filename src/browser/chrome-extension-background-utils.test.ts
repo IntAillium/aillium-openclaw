@@ -4,6 +4,11 @@ import { describe, expect, it } from "vitest";
 type BackgroundUtilsModule = {
   buildRelayWsUrl: (port: number, gatewayToken: string) => Promise<string>;
   hostedConnectUrl: (serverUrl: string, pairingCode: string) => string;
+  isAllowedPortalSenderUrl: (senderUrl: string) => boolean;
+  parseBootstrapConfig: (
+    raw: unknown,
+  ) => { pairingCode: string; ailliumServer: string; ailliumApi: string | null } | null;
+  sanitizeMeetingsDefaults: (raw: unknown) => Record<string, unknown> | null;
   deriveRelayToken: (gatewayToken: string, port: number) => Promise<string>;
   isLastRemainingTab: (
     allTabs: Array<{ id?: number | undefined } | null | undefined>,
@@ -36,10 +41,13 @@ const {
   buildRelayWsUrl,
   deriveRelayToken,
   hostedConnectUrl,
+  isAllowedPortalSenderUrl,
   isLastRemainingTab,
   isMissingTabError,
   isRetryableReconnectError,
+  parseBootstrapConfig,
   reconnectDelayMs,
+  sanitizeMeetingsDefaults,
 } = await loadBackgroundUtils();
 
 describe("chrome extension background utils", () => {
@@ -142,5 +150,66 @@ describe("chrome extension background utils", () => {
     expect(isLastRemainingTab([{ id: 7 }], 7)).toBe(true);
     expect(isLastRemainingTab([{ id: 7 }, { id: 8 }], 7)).toBe(false);
     expect(isLastRemainingTab([{ id: 7 }, { id: 8 }], 8)).toBe(false);
+  });
+
+  it("validates bundled bridge-config.json payloads and portal origins", () => {
+    expect(
+      parseBootstrapConfig({
+        pairingCode: "ach_validtoken12345678",
+        ailliumServer: "https://runtime.aillium.cloud/",
+        ailliumApi: "https://api.aillium.cloud/v1",
+      }),
+    ).toEqual({
+      pairingCode: "ach_validtoken12345678",
+      ailliumServer: "https://runtime.aillium.cloud",
+      ailliumApi: "https://api.aillium.cloud",
+    });
+
+    expect(
+      parseBootstrapConfig({
+        pairingCode: "ach_localtoken12345678",
+        ailliumServer: "http://127.0.0.1:18789",
+        ailliumApi: "http://localhost:3000",
+      }),
+    ).toEqual({
+      pairingCode: "ach_localtoken12345678",
+      ailliumServer: "http://127.0.0.1:18789",
+      ailliumApi: "http://localhost:3000",
+    });
+
+    expect(parseBootstrapConfig({ pairingCode: "bad_code_123456" })).toBeNull();
+    expect(
+      parseBootstrapConfig({
+        pairingCode: "ach_validtoken12345678",
+        ailliumServer: "http://runtime.example.com",
+      }),
+    ).toBeNull();
+    expect(
+      parseBootstrapConfig({
+        pairingCode: "ach_validtoken12345678",
+        ailliumApi: "http://api.example.com",
+      }),
+    ).toBeNull();
+
+    expect(isAllowedPortalSenderUrl("https://app.aillium.cloud/settings/aillium-bridge")).toBe(true);
+    expect(isAllowedPortalSenderUrl("http://localhost:3001/settings/aillium-bridge")).toBe(true);
+    expect(isAllowedPortalSenderUrl("https://evil.example.com/")).toBe(false);
+
+    expect(
+      sanitizeMeetingsDefaults({
+        privacy: "RESTRICTED",
+        profile: "BALANCED",
+        language: "en",
+        mic: false,
+        retainDays: 30,
+      }),
+    ).toEqual({
+      meetingsPrivacy: "RESTRICTED",
+      meetingsProfile: "BALANCED",
+      meetingsLanguage: "en",
+      meetingsMic: false,
+      meetingsRetainDays: 30,
+    });
+    expect(sanitizeMeetingsDefaults({ privacy: "INVALID" })).toBeNull();
   });
 });

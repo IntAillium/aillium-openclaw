@@ -2,16 +2,21 @@ import {
   buildRelayWsUrl,
   DEFAULT_AILLIUM_SERVER,
   hostedConnectUrl,
+  isAllowedPortalSenderUrl,
   isLastRemainingTab,
   isMissingTabError,
   isRetryableReconnectError,
+  parseBootstrapConfig,
   reconnectDelayMs,
+  sanitizeMeetingsDefaults,
 } from './background-utils.js'
 import {
+  getMeetingsPortalSummary,
   handleMeetingsMenu,
   handleMeetingsMessage,
   installMeetingsCommands,
   installMeetingsMenus,
+  openMeetingsPage,
   restoreMeetingsBadge,
 } from './meetings/meetings-background.js'
 
@@ -563,10 +568,160 @@ function getTabByTargetId(targetId) {
   return null
 }
 
+const BRIDGE_ACTION_BINDING = '__ailliumBridgeAction'
+
+/**
+ * Self-contained on-page control bar injected over CDP on attached tabs.
+ * Uses a closed Shadow Root and DOM APIs (Trusted Types safe), hidden from
+ * accessibility trees (aria-hidden) so AI snapshots ignore it while the user
+ * watching the browser can click Take over tab or Stop Aillium immediately.
+ */
+function renderBridgeControlsInPage(input) {
+  const TAG = 'aillium-bridge-controls'
+  if (input.state === 'off') {
+    window.__ailliumBridgeControls?.host?.remove()
+    window.__ailliumBridgeControls = undefined
+    return
+  }
+  const mount = () => {
+    const rootTarget = document.documentElement || document.body
+    if (!rootTarget) return
+    let entry = window.__ailliumBridgeControls
+    if (!entry || !entry.host.isConnected) {
+      const host = document.createElement(TAG)
+      host.setAttribute('aria-hidden', 'true')
+      host.style.cssText =
+        'all:initial;position:fixed;right:14px;bottom:14px;z-index:2147483647;display:block;pointer-events:auto;'
+      const root = host.attachShadow({ mode: 'closed' })
+      rootTarget.appendChild(host)
+      entry = { host, root, timer: null }
+      window.__ailliumBridgeControls = entry
+    }
+    if (entry.timer) {
+      clearTimeout(entry.timer)
+      entry.timer = null
+    }
+    const released = input.state === 'released'
+    const accent = released ? '#17c964' : '#7c5cff'
+    const css = [
+      ':host{all:initial}',
+      `.bar{display:flex;align-items:center;gap:8px;background:rgba(15,17,24,.94);color:#f5f7ff;`,
+      `border:1px solid ${accent};border-radius:999px;padding:6px 10px 6px 12px;`,
+      `font:500 12px/1.25 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;`,
+      `box-shadow:0 8px 24px rgba(0,0,0,.38);backdrop-filter:blur(8px);}`,
+      `.dot{width:8px;height:8px;border-radius:50%;background:${accent};flex:none}`,
+      `.lbl{font-weight:600;white-space:nowrap;margin-right:2px}`,
+      `.btn{appearance:none;border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.08);`,
+      `color:#fff;border-radius:999px;padding:4px 10px;font:600 11px/1.2 inherit;cursor:pointer;white-space:nowrap}`,
+      `.btn:hover{background:rgba(255,255,255,.16);border-color:rgba(255,255,255,.32)}`,
+      `.btn.stop{border-color:rgba(243,18,96,.55);background:rgba(243,18,96,.18);color:#ffd6e4}`,
+      `.btn.stop:hover{background:rgba(243,18,96,.32)}`,
+    ].join('')
+    const bar = document.createElement('div')
+    bar.className = 'bar'
+    const dot = document.createElement('span')
+    dot.className = 'dot'
+    const lbl = document.createElement('span')
+    lbl.className = 'lbl'
+    lbl.textContent = released ? 'You are in control — Aillium detached' : 'Aillium Bridge active'
+    bar.append(dot, lbl)
+    if (!released) {
+      const send = (action) => {
+        try {
+          if (typeof window.__ailliumBridgeAction === 'function') {
+            window.__ailliumBridgeAction(action)
+          }
+        } catch {
+          // ignore
+        }
+      }
+      const takeBtn = document.createElement('button')
+      takeBtn.type = 'button'
+      takeBtn.className = 'btn'
+      takeBtn.textContent = 'Take over tab'
+      takeBtn.addEventListener('click', (ev) => {
+        ev.preventDefault()
+        ev.stopPropagation()
+        send('takeover')
+      })
+      const stopBtn = document.createElement('button')
+      stopBtn.type = 'button'
+      stopBtn.className = 'btn stop'
+      stopBtn.textContent = 'Stop Aillium'
+      stopBtn.addEventListener('click', (ev) => {
+        ev.preventDefault()
+        ev.stopPropagation()
+        send('stop')
+      })
+      bar.append(takeBtn, stopBtn)
+    }
+    if (typeof CSSStyleSheet === 'function' && 'adoptedStyleSheets' in entry.root) {
+      try {
+        const sheet = new CSSStyleSheet()
+        sheet.replaceSync(css)
+        entry.root.adoptedStyleSheets = [sheet]
+        entry.root.replaceChildren(bar)
+      } catch {
+        const style = document.createElement('style')
+        style.textContent = css
+        entry.root.replaceChildren(style, bar)
+      }
+    } else {
+      const style = document.createElement('style')
+      style.textContent = css
+      entry.root.replaceChildren(style, bar)
+    }
+    if (released) {
+      entry.timer = setTimeout(() => {
+        entry?.host?.remove()
+        if (window.__ailliumBridgeControls === entry) {
+          window.__ailliumBridgeControls = undefined
+        }
+      }, 3600)
+    }
+  }
+  if (document.documentElement || document.body) {
+    mount()
+  } else {
+    window.addEventListener('DOMContentLoaded', mount, { once: true })
+  }
+}
+
+function bridgeControlsExpression(state) {
+  const payload = JSON.stringify({ state })
+  return `(() => { (${renderBridgeControlsInPage.toString()})(${payload}); })()`
+}
+
+async function installTabControlOverlay(tabId) {
+  const debuggee = { tabId }
+  await chrome.debugger.sendCommand(debuggee, 'Runtime.enable').catch(() => {})
+  await chrome.debugger
+    .sendCommand(debuggee, 'Runtime.addBinding', { name: BRIDGE_ACTION_BINDING })
+    .catch(() => {})
+  const source = bridgeControlsExpression('active')
+  await chrome.debugger
+    .sendCommand(debuggee, 'Page.addScriptToEvaluateOnNewDocument', { source })
+    .catch(() => {})
+  await chrome.debugger
+    .sendCommand(debuggee, 'Runtime.evaluate', { expression: source, silent: true })
+    .catch(() => {})
+}
+
+async function clearTabControlOverlay(tabId, state = 'off') {
+  const debuggee = { tabId }
+  await chrome.debugger
+    .sendCommand(debuggee, 'Runtime.evaluate', {
+      expression: bridgeControlsExpression(state),
+      silent: true,
+    })
+    .catch(() => {})
+}
+
 async function attachTab(tabId, opts = {}) {
   const debuggee = { tabId }
   await chrome.debugger.attach(debuggee, '1.3')
   await chrome.debugger.sendCommand(debuggee, 'Page.enable').catch(() => {})
+  await installTabControlOverlay(tabId).catch(() => {})
 
   const info = /** @type {any} */ (await chrome.debugger.sendCommand(debuggee, 'Target.getTargetInfo'))
   const targetInfo = info?.targetInfo
@@ -644,6 +799,12 @@ async function detachTab(tabId, reason) {
 
   if (tab?.sessionId) tabBySession.delete(tab.sessionId)
   tabs.delete(tabId)
+
+  const takeoverState =
+    reason === 'user_takeover' || reason === 'portal_takeover' || reason === 'stopped_by_user' || reason === 'toggle'
+      ? 'released'
+      : 'off'
+  await clearTabControlOverlay(tabId, takeoverState)
 
   try {
     await chrome.debugger.detach({ tabId })
@@ -755,7 +916,9 @@ async function handleForwardCdpCommand(msg) {
     } catch {
       // ignore
     }
-    return await chrome.debugger.sendCommand(debuggee, 'Runtime.enable', params)
+    const res = await chrome.debugger.sendCommand(debuggee, 'Runtime.enable', params)
+    await installTabControlOverlay(tabId).catch(() => {})
+    return res
   }
 
   if (method === 'Target.closeTarget') {
@@ -803,6 +966,16 @@ function onDebuggerEvent(source, method, params) {
   if (!tabId) return
   const tab = tabs.get(tabId)
   if (!tab?.sessionId) return
+
+  if (method === 'Runtime.bindingCalled' && params?.name === BRIDGE_ACTION_BINDING) {
+    const action = String(params?.payload || '')
+    if (action === 'takeover') {
+      void detachTab(tabId, 'user_takeover')
+    } else if (action === 'stop') {
+      void stopAillium()
+    }
+    return
+  }
 
   if (method === 'Target.attachedToTarget' && params?.sessionId) {
     childSessionToTab.set(String(params.sessionId), tabId)
@@ -989,6 +1162,7 @@ chrome.webNavigation.onCompleted.addListener(({ tabId, frameId }) => void whenRe
   const tab = tabs.get(tabId)
   if (tab?.state === 'connected') {
     setBadge(tabId, relayWs && relayWs.readyState === WebSocket.OPEN ? 'on' : 'connecting')
+    void installTabControlOverlay(tabId).catch(() => {})
   }
 }))
 
@@ -1000,8 +1174,41 @@ chrome.tabs.onActivated.addListener(({ tabId }) => void whenReady(() => {
   }
 }))
 
+async function bootstrapFromPackageConfig() {
+  try {
+    const stored = await chrome.storage.local.get(['pairingCode', 'bridgeBootstrapApplied'])
+    if (String(stored.pairingCode || '').trim() || stored.bridgeBootstrapApplied === true) {
+      return false
+    }
+    const url = chrome.runtime.getURL('bridge-config.json')
+    const res = await fetch(url)
+    if (!res.ok) return false
+    const raw = await res.json().catch(() => null)
+    const parsed = parseBootstrapConfig(raw)
+    if (!parsed) return false
+    await chrome.storage.local.set({
+      pairingCode: parsed.pairingCode,
+      ailliumServer: parsed.ailliumServer,
+      ...(parsed.ailliumApi ? { ailliumApi: parsed.ailliumApi } : {}),
+      ailliumStopped: false,
+      bridgeBootstrapApplied: true,
+    })
+    return true
+  } catch {
+    return false
+  }
+}
+
 chrome.runtime.onInstalled.addListener(() => {
-  void chrome.runtime.openOptionsPage()
+  void (async () => {
+    await bootstrapFromPackageConfig()
+    const settings = await getHostedSettings()
+    if (settings.hosted && !settings.stopped) {
+      await ensureRelayConnection().catch(() => scheduleReconnect())
+    }
+    void chrome.runtime.openOptionsPage()
+  })()
+  chrome.contextMenus.create({ id: 'aillium-takeover-tab', title: 'Take over this tab from Aillium', contexts: ['page', 'action'] }, () => void chrome.runtime.lastError)
   chrome.contextMenus.create({ id: 'aillium-stop', title: 'Stop Aillium in this browser', contexts: ['action'] }, () => void chrome.runtime.lastError)
   chrome.contextMenus.create({ id: 'aillium-resume', title: 'Let Aillium use this browser again', contexts: ['action'] }, () => void chrome.runtime.lastError)
   installMeetingsMenus()
@@ -1034,6 +1241,12 @@ async function resumeAillium() {
 
 chrome.contextMenus.onClicked.addListener((info, tab) => void whenReady(async () => {
   if (handleMeetingsMenu(info, tab)) return
+  if (info.menuItemId === 'aillium-takeover-tab') {
+    if (tab?.id && tabs.has(tab.id)) {
+      await detachTab(tab.id, 'user_takeover')
+    }
+    return
+  }
   if (info.menuItemId === 'aillium-stop') await stopAillium()
   if (info.menuItemId === 'aillium-resume') await resumeAillium()
 }))
@@ -1075,7 +1288,10 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
 
 // Rehydrate state on service worker startup. Split: rehydration is the gate
 // (fast), relay reconnect runs in background (slow, non-blocking).
-const initPromise = rehydrateState()
+const initPromise = (async () => {
+  await rehydrateState()
+  await bootstrapFromPackageConfig()
+})()
 
 initPromise.then(async () => {
   const settings = await getHostedSettings()
@@ -1098,8 +1314,163 @@ async function whenReady(fn) {
 // Relay check handler for the options page. The service worker has
 // host_permissions and bypasses CORS preflight, so the options page
 // delegates token-validation requests here.
-chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+async function listAttachedTabsSummary() {
+  const out = []
+  for (const [tabId, entry] of tabs.entries()) {
+    if (entry.state !== 'connected') continue
+    try {
+      const info = await chrome.tabs.get(tabId)
+      out.push({
+        tabId,
+        title: String(info?.title || 'Untitled tab').slice(0, 160),
+        url: String(info?.url || '').slice(0, 240),
+      })
+    } catch {
+      out.push({ tabId, title: `Tab ${tabId}`, url: '' })
+    }
+  }
+  return out
+}
+
+chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (handleMeetingsMessage(msg, sendResponse)) return true
+  if (msg?.type === 'ailliumBridgePortalStatus') {
+    ;(async () => {
+      try {
+        await initPromise
+        const [settings, attachedTabs, meetings] = await Promise.all([
+          getHostedSettings(),
+          listAttachedTabsSummary(),
+          getMeetingsPortalSummary(),
+        ])
+        sendResponse({
+          installed: true,
+          version: chrome.runtime.getManifest().version,
+          paired: settings.hosted,
+          connected: Boolean(relayWs && relayWs.readyState === WebSocket.OPEN),
+          stopped: settings.stopped,
+          tabs: attachedTabs.length,
+          attachedTabs,
+          meetings,
+        })
+      } catch {
+        sendResponse({
+          installed: true,
+          version: chrome.runtime.getManifest().version,
+          paired: false,
+          connected: false,
+          stopped: false,
+          tabs: 0,
+          attachedTabs: [],
+          meetings: null,
+        })
+      }
+    })()
+    return true
+  }
+  if (msg?.type === 'ailliumBridgePortalControl') {
+    ;(async () => {
+      try {
+        await initPromise
+        const senderUrl = sender?.tab?.url || sender?.url || ''
+        if (!isAllowedPortalSenderUrl(senderUrl)) {
+          sendResponse({ ok: false, error: 'Control from this page is not permitted.' })
+          return
+        }
+        const cmd = String(msg.command || '')
+        if (cmd === 'stop') {
+          await stopAillium()
+          sendResponse({ ok: true, stopped: true })
+          return
+        }
+        if (cmd === 'resume') {
+          await resumeAillium()
+          sendResponse({
+            ok: true,
+            stopped: false,
+            connected: Boolean(relayWs && relayWs.readyState === WebSocket.OPEN),
+          })
+          return
+        }
+        if (cmd === 'detachTab') {
+          const tabId = Number(msg.tabId)
+          if (!Number.isInteger(tabId) || tabId <= 0) {
+            sendResponse({ ok: false, error: 'Invalid tab ID.' })
+            return
+          }
+          await detachTab(tabId, 'portal_takeover')
+          sendResponse({ ok: true })
+          return
+        }
+        if (cmd === 'openOptions') {
+          await chrome.runtime.openOptionsPage()
+          sendResponse({ ok: true })
+          return
+        }
+        if (cmd === 'openMeetings') {
+          const section = String(msg.section || '').trim()
+          const allowed = new Set(['', 'meetings', 'local', 'settings', 'recording'])
+          openMeetingsPage(allowed.has(section) ? section : '')
+          sendResponse({ ok: true })
+          return
+        }
+        if (cmd === 'saveMeetingsDefaults') {
+          const sanitized = sanitizeMeetingsDefaults(msg.defaults)
+          if (!sanitized) {
+            sendResponse({ ok: false, error: 'Invalid meeting defaults.' })
+            return
+          }
+          await chrome.storage.local.set(sanitized)
+          const meetings = await getMeetingsPortalSummary()
+          sendResponse({ ok: true, meetings })
+          return
+        }
+        sendResponse({ ok: false, error: `Unsupported command: ${cmd}` })
+      } catch (err) {
+        sendResponse({ ok: false, error: err instanceof Error ? err.message : String(err) })
+      }
+    })()
+    return true
+  }
+  if (msg?.type === 'ailliumBridgePortalPair') {
+    ;(async () => {
+      try {
+        await initPromise
+        const senderUrl = sender?.tab?.url || sender?.url || ''
+        if (!isAllowedPortalSenderUrl(senderUrl)) {
+          sendResponse({ ok: false, error: 'Pairing from this page is not permitted.' })
+          return
+        }
+        const parsed = parseBootstrapConfig({
+          pairingCode: msg.pairingCode,
+          ailliumServer: msg.serverUrl,
+          ailliumApi: msg.apiUrl,
+        })
+        if (!parsed) {
+          sendResponse({ ok: false, error: 'Invalid pairing code or Aillium server address.' })
+          return
+        }
+        await chrome.storage.local.set({
+          pairingCode: parsed.pairingCode,
+          ailliumServer: parsed.ailliumServer,
+          ...(parsed.ailliumApi ? { ailliumApi: parsed.ailliumApi } : {}),
+          ailliumStopped: false,
+          bridgeBootstrapApplied: true,
+        })
+        const ws = relayWs
+        relayWs = null
+        if (ws && ws.readyState === WebSocket.OPEN) ws.close(1000, 're-paired from portal')
+        await resumeAillium()
+        sendResponse({
+          ok: true,
+          connected: Boolean(relayWs && relayWs.readyState === WebSocket.OPEN),
+        })
+      } catch (err) {
+        sendResponse({ ok: false, error: err instanceof Error ? err.message : String(err) })
+      }
+    })()
+    return true
+  }
   if (msg?.type === 'ailliumStatus') {
     void getHostedSettings().then((settings) =>
       sendResponse({

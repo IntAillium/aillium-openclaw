@@ -446,11 +446,33 @@ export function speechRegions({ probs, windowMs }, { threshold = 0.5, minSilence
   return out
 }
 
+function escapeRegExp(s) {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+/**
+ * Canonicalise business vocabulary (people, companies, projects, custom terms)
+ * in locally decoded Whisper segments when whole words match case-insensitively.
+ */
+export function applyVocabularyTerms(text, terms) {
+  const input = String(text || '')
+  if (!input || !Array.isArray(terms) || !terms.length) return input
+  const cleaned = [...new Set(terms.map((t) => String(t || '').trim()).filter((t) => t.length >= 2 && t.length <= 80))]
+    .sort((a, b) => b.length - a.length)
+  let out = input
+  for (const term of cleaned) {
+    if (!/^[A-Za-z0-9][A-Za-z0-9 .,'&-]*[A-Za-z0-9]$/.test(term)) continue
+    const pattern = new RegExp(`(?<![A-Za-z0-9])${escapeRegExp(term)}(?![A-Za-z0-9])`, 'gi')
+    out = out.replace(pattern, () => term)
+  }
+  return out
+}
+
 /**
  * Transcribe one channel of a recording into Aillium transcript segments
  * (contract aillium.meeting-transcript/1). Speaker is the channel label; diarisation runs separately.
  */
-export async function transcribeChannel(whisper, samples, { channel = 'MIXED', speaker = 'Speaker 1', vad = null, language = 'en', idPrefix = 's', onProgress, signal } = {}) {
+export async function transcribeChannel(whisper, samples, { channel = 'MIXED', speaker = 'Speaker 1', vad = null, language = 'en', vocabulary = null, idPrefix = 's', onProgress, signal } = {}) {
   const totalMs = (samples.length / SAMPLE_RATE) * 1000
   const probs = vad ? await vad.probabilities(samples) : energyProbabilities(samples)
   const regions = speechRegions(probs, { totalMs })
@@ -471,7 +493,7 @@ export async function transcribeChannel(whisper, samples, { channel = 'MIXED', s
       endMs: Math.round(endMs),
       speaker,
       channel,
-      text: res.text,
+      text: vocabulary?.length ? applyVocabularyTerms(res.text, vocabulary) : res.text,
       confidence: Number(confidence.toFixed(3)),
       ...(flags.length ? { flags } : {}),
     })

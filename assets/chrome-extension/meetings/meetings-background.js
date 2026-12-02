@@ -75,8 +75,64 @@ export async function stopRecording() {
   setRecordingBadge(false)
 }
 
-function openMeetingsPage(hash = '') {
-  void chrome.tabs.create({ url: chrome.runtime.getURL(`meetings/meetings.html${hash}`) })
+export function openMeetingsPage(hash = '') {
+  const normalized = hash && !String(hash).startsWith('#') ? `#${hash}` : String(hash || '')
+  void chrome.tabs.create({ url: chrome.runtime.getURL(`meetings/meetings.html${normalized}`) })
+}
+
+export async function getMeetingsPortalSummary() {
+  try {
+    const [stored, installedModels, meetings, measuredRtf, serverPrivacy] = await Promise.all([
+      chrome.storage.local.get(['meetingsPrivacy', 'meetingsProfile', 'meetingsMic', 'meetingsLanguage', 'meetingsRetainDays']),
+      store.all('models').catch(() => []),
+      store.listMeetings().catch(() => []),
+      store.setting('measuredRtf', null).catch(() => null),
+      store.setting('serverPrivacy', null).catch(() => null),
+    ])
+    const activeRow = meetings.find((m) => m.status === 'RECORDING')
+    let recording = Boolean(activeRow)
+    if (activeRow) {
+      const contexts = await chrome.runtime
+        .getContexts({ contextTypes: ['OFFSCREEN_DOCUMENT'], documentUrls: [chrome.runtime.getURL(OFFSCREEN)] })
+        .catch(() => [])
+      if (contexts.length) {
+        const s = await toOffscreen('meetings:state').catch(() => null)
+        recording = Boolean(s?.recording)
+      }
+    }
+    const pendingSyncCount = meetings.filter(
+      (m) =>
+        m.status !== 'RECORDING' &&
+        (!m.remoteId ||
+          m.awaitingSync ||
+          (m.privacyMode !== 'PRIVATE' && ((m.refined && !m.uploaded?.refined) || (m.live && !m.uploaded?.live)))),
+    ).length
+    return {
+      recording,
+      recordingTitle: activeRow?.title || null,
+      installedModels: installedModels.map((m) => ({
+        id: m.id,
+        role: m.role,
+        profile: m.profile || null,
+        bytes: m.bytes || 0,
+      })),
+      vadInstalled: installedModels.some((m) => m.role === 'vad'),
+      asrInstalled: installedModels.some((m) => m.role === 'asr'),
+      measuredRtf: typeof measuredRtf === 'number' ? measuredRtf : null,
+      localMeetingsCount: meetings.length,
+      pendingSyncCount,
+      serverPrivacy: serverPrivacy || null,
+      defaults: {
+        privacy: stored.meetingsPrivacy || 'STANDARD',
+        profile: stored.meetingsProfile || 'AUTOMATIC',
+        language: stored.meetingsLanguage || 'en',
+        mic: stored.meetingsMic !== false,
+        retainDays: typeof stored.meetingsRetainDays === 'number' ? stored.meetingsRetainDays : null,
+      },
+    }
+  } catch {
+    return null
+  }
 }
 
 export function installMeetingsMenus() {

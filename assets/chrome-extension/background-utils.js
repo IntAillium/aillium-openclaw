@@ -98,3 +98,109 @@ export function hostedConnectUrl(serverUrl, pairingCode) {
   url.hash = "";
   return url.toString();
 }
+
+export function isAllowedPortalSenderUrl(senderUrl) {
+  if (!senderUrl || typeof senderUrl !== "string") return false;
+  let url;
+  try {
+    url = new URL(senderUrl);
+  } catch {
+    return false;
+  }
+  const host = url.hostname.toLowerCase();
+  if (url.protocol === "https:") {
+    return host === "aillium.cloud" || host.endsWith(".aillium.cloud");
+  }
+  if (url.protocol === "http:") {
+    return host === "localhost" || host === "127.0.0.1";
+  }
+  return false;
+}
+
+/**
+ * Validates a bundled bridge-config.json or portal pairing payload.
+ * Returns normalized { pairingCode, ailliumServer, ailliumApi } or null if invalid.
+ */
+export function parseBootstrapConfig(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const pairingCode = String(raw.pairingCode || "").trim();
+  if (!pairingCode.startsWith("ach_") || pairingCode.length < 12 || pairingCode.length > 200) {
+    return null;
+  }
+  const rawServer = String(raw.ailliumServer || DEFAULT_AILLIUM_SERVER).trim() || DEFAULT_AILLIUM_SERVER;
+  let serverUrl;
+  try {
+    hostedConnectUrl(rawServer, pairingCode);
+    serverUrl = new URL(rawServer).origin;
+  } catch {
+    return null;
+  }
+
+  let ailliumApi = null;
+  if (raw.ailliumApi !== undefined && raw.ailliumApi !== null && String(raw.ailliumApi).trim()) {
+    try {
+      const apiUrl = new URL(String(raw.ailliumApi).trim());
+      const local = apiUrl.hostname === "127.0.0.1" || apiUrl.hostname === "localhost";
+      if (apiUrl.protocol === "https:" || (local && apiUrl.protocol === "http:")) {
+        ailliumApi = apiUrl.origin;
+      } else {
+        return null;
+      }
+    } catch {
+      return null;
+    }
+  }
+
+  return {
+    pairingCode,
+    ailliumServer: serverUrl,
+    ailliumApi,
+  };
+}
+
+const ALLOWED_PRIVACY_MODES = new Set(["PRIVATE", "STANDARD", "RESTRICTED"]);
+const ALLOWED_PROFILES = new Set([
+  "AUTOMATIC",
+  "BATTERY_SAVER",
+  "EFFICIENT",
+  "BALANCED",
+  "HIGH_ACCURACY",
+  "MAXIMUM_ACCURACY",
+]);
+const ALLOWED_LANGUAGES = new Set(["en", "auto", "cy", "fr", "de", "es", "pl", "pa", "ur"]);
+
+/**
+ * Validates meeting recording defaults submitted from the Aillium Portal.
+ */
+export function sanitizeMeetingsDefaults(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const out = {};
+  if (raw.privacy !== undefined) {
+    const p = String(raw.privacy).trim().toUpperCase();
+    if (!ALLOWED_PRIVACY_MODES.has(p)) return null;
+    out.meetingsPrivacy = p;
+  }
+  if (raw.profile !== undefined) {
+    const pr = String(raw.profile).trim().toUpperCase();
+    if (!ALLOWED_PROFILES.has(pr)) return null;
+    out.meetingsProfile = pr;
+  }
+  if (raw.language !== undefined) {
+    const lang = String(raw.language).trim().toLowerCase();
+    if (!ALLOWED_LANGUAGES.has(lang)) return null;
+    out.meetingsLanguage = lang;
+  }
+  if (raw.mic !== undefined) {
+    out.meetingsMic = Boolean(raw.mic);
+  }
+  if (raw.retainDays !== undefined) {
+    if (raw.retainDays === null || raw.retainDays === false || raw.retainDays === 0) {
+      out.meetingsRetainDays = null;
+    } else {
+      const days = Number.parseInt(String(raw.retainDays), 10);
+      if (!Number.isFinite(days) || days < 1 || days > 365) return null;
+      out.meetingsRetainDays = days;
+    }
+  }
+  return Object.keys(out).length ? out : null;
+}
