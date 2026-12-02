@@ -1,0 +1,155 @@
+import { createSubsystemLogger } from "../logging/subsystem.js";
+import { logBrowserTiming } from "./aillium-browser-timing.js";
+import { activeOperatorLease, withBrowserProfileLock } from "./operator-control.js";
+import type { BrowserRouteContext, BrowserServerState } from "./server-context.types.js";
+
+// Aillium: per-profile activity tracking, live-stream viewer counts and the
+// optional idle shutdown of managed Chrome. Everything here is opt-in through
+// environment flags so the default OpenClaw behavior is unchanged.
+
+const log = createSubsystemLogger("browser").child("aillium-activity");
+
+const lastActivity = new Map<string, number>();
+const streamViewers = new Map<string, number>();
+
+const IDLE_CHECK_INTERVAL_MS = 30_000;
+const MIN_IDLE_STOP_MS = 60_000;
+
+/** Record that an agent or operator used this profile's browser. */
+export function noteBrowserActivity(profile: string, now = Date.now()): void {
+  lastActivity.set(profile, now);
+}
+
+export function lastBrowserActivity(profile: string): number | undefined {
+  return lastActivity.get(profile);
+}
+
+/** Track live-view subscribers; returns a release function. */
+export function addBrowserStreamViewer(profile: string): () => void {
+  streamViewers.set(profile, (streamViewers.get(profile) ?? 0) + 1);
+  let released = false;
+  return () => {
+    if (released) {
+      return;
+    }
+    released = true;
+    const next = (streamViewers.get(profile) ?? 1) - 1;
+    if (next <= 0) {
+      streamViewers.delete(profile);
+    } else {
+      streamViewers.set(profile, next);
+    }
+  };
+}
+
+export function browserStreamViewerCount(profile: string): number {
+  return streamViewers.get(profile) ?? 0;
+}
+
+/** AILLIUM_BROWSER_IDLE_STOP_MS; unset or 0 disables idle shutdown. */
+export function resolveIdleStopMs(env: NodeJS.ProcessEnv = process.env): number {
+  const raw = Number(env.AILLIUM_BROWSER_IDLE_STOP_MS ?? "");
+  if (!Number.isFinite(raw) || raw <= 0) {
+    return 0;
+  }
+  return Math.max(MIN_IDLE_STOP_MS, Math.floor(raw));
+}
+
+/**
+ * Which managed profiles have been idle long enough to stop. A profile is never
+ * stopped while an operator holds control or someone is watching the live view.
+ */
+export function selectIdleProfiles(params: {
+  state: Pick<BrowserServerState, "profiles">;
+  idleStopMs: number;
+  now?: number;
+}): string[] {
+  const now = params.now ?? Date.now();
+  const idle: string[] = [];
+  for (const [name, runtime] of params.state.profiles) {
+    const running = runtime.running;
+    if (!running) {
+      continue;
+    }
+    if (activeOperatorLease(name) || browserStreamViewerCount(name) > 0) {
+      continue;
+    }
+    // A browser nobody has touched since launch counts from its start time.
+    const last = Math.max(lastActivity.get(name) ?? 0, running.startedAt ?? 0);
+    if (now - last >= params.idleStopMs) {
+      idle.push(name);
+    }
+  }
+  return idle;
+}
+
+type ReaperSource = {
+  getState: () => BrowserServerState | null;
+  createContext: () => BrowserRouteContext;
+};
+
+let reaper: ReturnType<typeof setInterval> | null = null;
+const reaperSources: ReaperSource[] = [];
+
+function reapIdleProfiles(source: ReaperSource, idleStopMs: number): void {
+  const state = source.getState();
+  if (!state) {
+    return;
+  }
+  for (const name of selectIdleProfiles({ state, idleStopMs })) {
+    // Take the profile lock so an agent action in flight finishes first, then
+    // re-check inside the lock in case activity arrived while waiting.
+    void withBrowserProfileLock(name, async () => {
+      const again = source.getState();
+      if (!again || !selectIdleProfiles({ state: again, idleStopMs }).includes(name)) {
+        return;
+      }
+      const started = Date.now();
+      const result = await source.createContext().forProfile(name).stopRunningBrowser();
+      if (result.stopped) {
+        log.info(`stopped idle browser profile "${name}"`);
+        logBrowserTiming("idle_stop", { profile: name, ms: Date.now() - started });
+      }
+    }).catch((err) => {
+      log.warn(`idle stop failed for "${name}": ${String(err)}`);
+    });
+  }
+}
+
+/**
+ * Register a browser runtime with the idle reaper. A no-op unless
+ * AILLIUM_BROWSER_IDLE_STOP_MS is set. Both the in-process control service and
+ * the loopback control server register, since each owns its own state.
+ */
+export function startBrowserIdleReaper(source: ReaperSource): void {
+  const idleStopMs = resolveIdleStopMs();
+  if (!idleStopMs) {
+    return;
+  }
+  reaperSources.push(source);
+  if (reaper) {
+    return;
+  }
+  log.info(`idle shutdown on: Chrome stops after ${Math.round(idleStopMs / 1000)} s unused`);
+  reaper = setInterval(() => {
+    for (const item of reaperSources) {
+      reapIdleProfiles(item, idleStopMs);
+    }
+  }, IDLE_CHECK_INTERVAL_MS);
+  reaper.unref?.();
+}
+
+export function stopBrowserIdleReaper(): void {
+  if (reaper) {
+    clearInterval(reaper);
+    reaper = null;
+  }
+  reaperSources.length = 0;
+}
+
+/** Test hook. */
+export function resetBrowserActivityForTests(): void {
+  lastActivity.clear();
+  streamViewers.clear();
+  stopBrowserIdleReaper();
+}
