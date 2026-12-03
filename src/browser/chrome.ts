@@ -7,6 +7,7 @@ import { ensurePortAvailable } from "../infra/ports.js";
 import { rawDataToString } from "../infra/ws.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { CONFIG_DIR } from "../utils.js";
+import { logBrowserTiming } from "./aillium-browser-timing.js";
 import {
   CHROME_BOOTSTRAP_EXIT_TIMEOUT_MS,
   CHROME_BOOTSTRAP_PREFS_TIMEOUT_MS,
@@ -253,6 +254,23 @@ export async function isChromeCdpReady(
   return await canRunCdpHealthCommand(wsUrl, handshakeTimeoutMs);
 }
 
+export function isHeadlessShellExecutable(executablePath: string): boolean {
+  return (
+    /headless[-_]shell/i.test(path.basename(path.dirname(executablePath))) ||
+    /headless[-_]shell/i.test(path.basename(executablePath))
+  );
+}
+
+export function shouldSkipProfileBootstrap(
+  executablePath: string,
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
+  if (env.AILLIUM_BROWSER_SKIP_BOOTSTRAP === "1" || env.AILLIUM_BROWSER_SKIP_BOOTSTRAP === "true") {
+    return true;
+  }
+  return isHeadlessShellExecutable(executablePath);
+}
+
 export async function launchOpenClawChrome(
   resolved: ResolvedBrowserConfig,
   profile: ResolvedBrowserProfile,
@@ -329,7 +347,11 @@ export async function launchOpenClawChrome(
 
   const localStatePath = path.join(userDataDir, "Local State");
   const preferencesPath = path.join(userDataDir, "Default", "Preferences");
-  const needsBootstrap = !exists(localStatePath) || !exists(preferencesPath);
+  // Aillium: Chrome Headless Shell never writes Preferences, so the bootstrap
+  // wait below would cost its full 10 s timeout on every launch. Skip it for the
+  // shell (or when AILLIUM_BROWSER_SKIP_BOOTSTRAP=1); decoration is cosmetic.
+  const needsBootstrap =
+    !shouldSkipProfileBootstrap(exe.path) && (!exists(localStatePath) || !exists(preferencesPath));
 
   // If the profile doesn't exist yet, bootstrap it once so Chrome creates defaults.
   // Then decorate (if needed) before the "real" run.
@@ -418,6 +440,12 @@ export async function launchOpenClawChrome(
   stderrChunks.length = 0;
 
   const pid = proc.pid ?? -1;
+  logBrowserTiming("chrome_launch", {
+    profile: profile.name,
+    ms: Date.now() - startedAt,
+    bootstrap: needsBootstrap,
+    shell: isHeadlessShellExecutable(exe.path),
+  });
   log.info(
     `🦞 openclaw browser started (${exe.kind}) profile "${profile.name}" on 127.0.0.1:${profile.cdpPort} (pid ${pid})`,
   );

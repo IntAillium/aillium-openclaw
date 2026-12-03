@@ -1,5 +1,6 @@
 import { loadConfig } from "../config/config.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
+import { startBrowserIdleReaper } from "./aillium-browser-activity.js";
 import { resolveBrowserConfig } from "./config.js";
 import { ensureBrowserControlAuth } from "./control-auth.js";
 import { createBrowserRuntimeState, stopBrowserRuntime } from "./runtime-lifecycle.js";
@@ -45,6 +46,8 @@ export async function startBrowserControlServiceFromConfig(): Promise<BrowserSer
     resolved,
     onWarn: (message) => logService.warn(message),
   });
+
+  startBrowserIdleReaper({ getState: () => state, createContext: createBrowserControlContext });
 
   logService.info(
     `Browser control service ready (profiles=${Object.keys(resolved.profiles).length})`,

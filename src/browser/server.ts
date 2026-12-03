@@ -2,6 +2,7 @@ import type { Server } from "node:http";
 import express from "express";
 import { loadConfig } from "../config/config.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
+import { startBrowserIdleReaper } from "./aillium-browser-activity.js";
 import { resolveBrowserConfig } from "./config.js";
 import { ensureBrowserControlAuth, resolveBrowserControlAuth } from "./control-auth.js";
 import { registerBrowserRoutes } from "./routes/index.js";
@@ -59,6 +60,7 @@ export async function startBrowserControlServerFromConfig(): Promise<BrowserServ
     refreshConfigFromDisk: true,
   });
   registerBrowserRoutes(app as unknown as BrowserRouteRegistrar, ctx);
+  startBrowserIdleReaper({ getState: () => state, createContext: () => ctx });
 
   const port = resolved.controlPort;
   const server = await new Promise<Server>((resolve, reject) => {
