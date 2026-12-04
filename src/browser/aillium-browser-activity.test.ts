@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import {
   assertBrowserLaunchAdmitted,
+  describeBrowserRuntime,
   BrowserAdmissionError,
   readAvailableMemoryMiB,
   addBrowserStreamViewer,
@@ -138,5 +139,24 @@ describe("cloud browser launch admission", () => {
   it("reads MemAvailable in MiB", async () => {
     expect(await readAvailableMemoryMiB(async () => "MemTotal: 8000000 kB\nMemAvailable:    2097152 kB\n")).toBe(2048);
     expect(await readAvailableMemoryMiB(async () => { throw new Error("no proc"); })).toBeNull();
+  });
+});
+
+describe("cloud browser runtime status", () => {
+  it("describes profiles without starting Chrome", async () => {
+    const status = await describeBrowserRuntime(
+      {
+        profiles: new Map([
+          ["openclaw", { running: { pid: -1, startedAt: Date.now() - 5_000, exe: { kind: "chromium", path: "/x/chromium_headless_shell-1208/chrome-headless-shell" } } }],
+          ["aillium-chrome", { running: null }],
+        ]) as never,
+      },
+      { AILLIUM_BROWSER_MAX_RUNNING: "1", AILLIUM_BROWSER_IDLE_STOP_MS: "300000", AILLIUM_BROWSER_STREAM: "1" },
+    );
+    expect(status.running).toBe(1);
+    expect(status.limits).toEqual({ maxRunning: 1, minAvailableMiB: 0, idleStopMs: 300000 });
+    expect(status.streaming).toBe(true);
+    expect(status.profiles[0]).toMatchObject({ name: "openclaw", engine: "chrome-headless-shell", viewers: 0, operatorControl: false });
+    expect(status.profiles[1]).toMatchObject({ running: false, engine: null, idleMs: null });
   });
 });

@@ -1,5 +1,5 @@
 import { BrowserError } from "./errors.js";
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { logBrowserTiming } from "./aillium-browser-timing.js";
 import { activeOperatorLease, withBrowserProfileLock } from "./operator-control.js";
@@ -220,4 +220,86 @@ export async function assertBrowserLaunchAdmitted(params: {
       );
     }
   }
+}
+
+// Aillium: runtime status for the portal's infrastructure view. Reads only;
+// never starts Chrome.
+
+/** Proportional memory (PSS) of a process and all its descendants, in MiB. */
+export async function processTreeMemoryMiB(rootPid: number): Promise<number | null> {
+  try {
+    const parents = new Map<number, number>();
+    for (const entry of await readdir("/proc")) {
+      if (!/^\d+$/.test(entry)) {
+        continue;
+      }
+      const stat = await readFile(`/proc/${entry}/stat`, "utf8").catch(() => "");
+      // Field 4 (ppid) follows the ")" that closes the command name.
+      const ppid = Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[1]);
+      if (Number.isFinite(ppid)) {
+        parents.set(Number(entry), ppid);
+      }
+    }
+    const tree = new Set([rootPid]);
+    let grew = true;
+    while (grew) {
+      grew = false;
+      for (const [pid, ppid] of parents) {
+        if (!tree.has(pid) && tree.has(ppid)) {
+          tree.add(pid);
+          grew = true;
+        }
+      }
+    }
+    let kib = 0;
+    for (const pid of tree) {
+      const rollup = await readFile(`/proc/${pid}/smaps_rollup`, "utf8").catch(() => "");
+      kib += Number(rollup.match(/^Pss:\s+(\d+)/m)?.[1] ?? 0);
+    }
+    return kib ? Math.round(kib / 1024) : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function describeBrowserRuntime(
+  state: Pick<BrowserServerState, "profiles"> | null,
+  env: NodeJS.ProcessEnv = process.env,
+) {
+  const now = Date.now();
+  const profiles = [] as Array<{
+    name: string;
+    running: boolean;
+    engine: string | null;
+    startedAt: number | null;
+    idleMs: number | null;
+    viewers: number;
+    operatorControl: boolean;
+    memoryMiB: number | null;
+  }>;
+  for (const [name, runtime] of state?.profiles ?? []) {
+    const running = runtime.running;
+    const last = Math.max(lastActivity.get(name) ?? 0, running?.startedAt ?? 0);
+    profiles.push({
+      name,
+      running: Boolean(running),
+      engine: running
+        ? /headless[-_]shell/i.test(running.exe.path)
+          ? "chrome-headless-shell"
+          : running.exe.kind
+        : null,
+      startedAt: running?.startedAt ?? null,
+      idleMs: running && last ? now - last : null,
+      viewers: browserStreamViewerCount(name),
+      operatorControl: Boolean(activeOperatorLease(name)),
+      memoryMiB: running && running.pid > 0 ? await processTreeMemoryMiB(running.pid) : null,
+    });
+  }
+  return {
+    profiles,
+    running: profiles.filter((profile) => profile.running).length,
+    limits: { ...resolveBrowserAdmission(env), idleStopMs: resolveIdleStopMs(env) },
+    streaming: env.AILLIUM_BROWSER_STREAM === "1" || env.AILLIUM_BROWSER_STREAM === "true",
+    availableMemoryMiB: await readAvailableMemoryMiB(),
+  };
 }

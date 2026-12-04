@@ -2,8 +2,10 @@ import { readFile, unlink } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { grantBrowserApproval } from "../agents/tools/browser-tool.aillium-guard.js";
+import { describeBrowserRuntime } from "../browser/aillium-browser-activity.js";
 import {
   createBrowserControlContext,
+  getBrowserControlState,
   startBrowserControlServiceFromConfig,
 } from "../browser/control-service.js";
 import {
@@ -23,6 +25,7 @@ import { getBearerToken } from "./http-utils.js";
 const AILLIUM_BROWSER_CAPTURE_PATH = "/api/aillium/browser/capture";
 const AILLIUM_BROWSER_APPROVAL_GRANT_PATH = "/api/aillium/browser/approval-grant";
 const AILLIUM_BROWSER_OVERLAY_PATH = "/api/aillium/browser/overlay";
+const AILLIUM_BROWSER_RUNTIME_PATH = "/api/aillium/browser/runtime";
 const BODY_LIMIT_BYTES = 16 * 1024;
 
 // Aillium Core calls this after the owner approves a final browser step, so the
@@ -177,6 +180,19 @@ export async function handleAilliumBrowserRequest(
       return true;
     }
     await handleAilliumBrowserStream(req, res, new URL(req.url ?? "/", "http://localhost"));
+    return true;
+  }
+  if (requestPath === AILLIUM_BROWSER_RUNTIME_PATH) {
+    if (req.method !== "GET") {
+      sendMethodNotAllowed(res, "GET");
+      return true;
+    }
+    if (!isAuthorized(req)) {
+      sendJson(res, 401, { error: "Unauthorized" });
+      return true;
+    }
+    // Status only: reads the existing state and never starts Chrome.
+    sendJson(res, 200, await describeBrowserRuntime(getBrowserControlState()));
     return true;
   }
   if (requestPath === AILLIUM_CHROME_STATUS_PATH) {
