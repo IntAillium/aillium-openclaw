@@ -10,6 +10,7 @@ import {
   resetBrowserActivityForTests,
   resolveIdleStopMs,
   selectIdleProfiles,
+  warmBrowserProfile,
 } from "./aillium-browser-activity.js";
 import { shouldSkipProfileBootstrap } from "./chrome.js";
 import type { BrowserServerState, ProfileRuntimeState } from "./server-context.types.js";
@@ -158,5 +159,52 @@ describe("cloud browser runtime status", () => {
     expect(status.streaming).toBe(true);
     expect(status.profiles[0]).toMatchObject({ name: "openclaw", engine: "chrome-headless-shell", viewers: 0, operatorControl: false });
     expect(status.profiles[1]).toMatchObject({ running: false, engine: null, idleMs: null });
+  });
+});
+
+describe("browser pre-warm", () => {
+  const on = { AILLIUM_BROWSER_PREWARM: "1" } as NodeJS.ProcessEnv;
+  const makeProfile = (opts: { running?: boolean; launch?: () => Promise<void> } = {}) => {
+    const launches: number[] = [];
+    const profile = {
+      profile: { name: "openclaw" },
+      isHttpReachable: async () => Boolean(opts.running),
+      ensureBrowserAvailable: async () => {
+        launches.push(Date.now());
+        await opts.launch?.();
+      },
+    };
+    return { launches, context: () => ({ forProfile: () => profile }) };
+  };
+  const start = async () => true;
+
+  it("does nothing unless switched on", async () => {
+    const { launches, context } = makeProfile();
+    const result = await warmBrowserProfile({ start, context, env: {} });
+    expect(result.body.state).toBe("disabled");
+    expect(launches).toHaveLength(0);
+  });
+
+  it("starts a stopped browser and leaves a running one alone", async () => {
+    const stopped = makeProfile();
+    expect((await warmBrowserProfile({ start, context: stopped.context, env: on })).body.state).toBe(
+      "started",
+    );
+    expect(stopped.launches).toHaveLength(1);
+    const running = makeProfile({ running: true });
+    expect((await warmBrowserProfile({ start, context: running.context, env: on })).body.state).toBe(
+      "running",
+    );
+    expect(running.launches).toHaveLength(0);
+  });
+
+  it("reports a launch refused by the limits instead of failing", async () => {
+    const { context } = makeProfile({
+      launch: async () => {
+        throw new BrowserAdmissionError("busy");
+      },
+    });
+    const result = await warmBrowserProfile({ start, context, env: on });
+    expect(result).toEqual({ status: 200, body: { state: "deferred", profile: "openclaw", reason: "busy" } });
   });
 });

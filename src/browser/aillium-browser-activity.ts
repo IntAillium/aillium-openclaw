@@ -303,3 +303,62 @@ export async function describeBrowserRuntime(
     availableMemoryMiB: await readAvailableMemoryMiB(),
   };
 }
+
+// Aillium: pre-warm. When someone opens the live view of a running task, Core
+// asks for Chrome to start while the agent is still planning, so the agent's
+// first browser step does not also pay the launch. Off unless
+// AILLIUM_BROWSER_PREWARM=1. Launch limits still apply (a refusal is reported,
+// not retried), a takeover in progress is left alone, and an unused browser is
+// stopped by the idle reaper as usual.
+
+export function isBrowserPrewarmEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  const value = env.AILLIUM_BROWSER_PREWARM?.trim().toLowerCase();
+  return value === "1" || value === "true";
+}
+
+type WarmProfileContext = {
+  profile: { name: string };
+  isHttpReachable: (timeoutMs?: number) => Promise<boolean>;
+  ensureBrowserAvailable: () => Promise<void>;
+};
+
+export async function warmBrowserProfile(params: {
+  profile?: string;
+  start: () => Promise<unknown>;
+  context: () => { forProfile: (name?: string) => WarmProfileContext };
+  env?: NodeJS.ProcessEnv;
+}): Promise<{ status: number; body: Record<string, unknown> }> {
+  if (!isBrowserPrewarmEnabled(params.env)) {
+    return { status: 200, body: { state: "disabled" } };
+  }
+  if (!(await params.start())) {
+    return { status: 503, body: { state: "unavailable", error: "Browser control is disabled" } };
+  }
+  let profile: WarmProfileContext;
+  try {
+    profile = params.context().forProfile(params.profile);
+  } catch {
+    return { status: 404, body: { state: "unknown_profile" } };
+  }
+  const name = profile.profile.name;
+  if (activeOperatorLease(name)) {
+    return { status: 200, body: { state: "operator_control", profile: name } };
+  }
+  if (await profile.isHttpReachable(300).catch(() => false)) {
+    return { status: 200, body: { state: "running", profile: name } };
+  }
+  const started = Date.now();
+  try {
+    await profile.ensureBrowserAvailable();
+  } catch (err) {
+    if (err instanceof BrowserAdmissionError) {
+      return { status: 200, body: { state: "deferred", profile: name, reason: err.message } };
+    }
+    log.warn(`browser pre-warm failed for ${name}: ${String(err)}`);
+    return { status: 502, body: { state: "failed", profile: name } };
+  }
+  const ms = Date.now() - started;
+  logBrowserTiming("prewarm", { profile: name, ms });
+  noteBrowserActivity(name);
+  return { status: 200, body: { state: "started", profile: name, ms } };
+}
