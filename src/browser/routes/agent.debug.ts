@@ -1,3 +1,4 @@
+import { withholdTakeoverEntries } from "../operator-control.js";
 import crypto from "node:crypto";
 import path from "node:path";
 import type { BrowserRouteContext } from "../server-context.js";
@@ -11,6 +12,16 @@ import { resolveWritableOutputPathOrRespond } from "./output-paths.js";
 import { DEFAULT_TRACE_DIR } from "./path-output.js";
 import type { BrowserRouteRegistrar } from "./types.js";
 import { toBoolean, toStringOrEmpty } from "./utils.js";
+
+/** Console lines and request URLs from a person's takeover never reach the agent. */
+function profileName(ctx: BrowserRouteContext, query: Record<string, unknown>) {
+  try {
+    return ctx.forProfile(typeof query.profile === "string" ? query.profile : undefined).profile
+      .name;
+  } catch {
+    return "";
+  }
+}
 
 export function registerBrowserAgentDebugRoutes(
   app: BrowserRouteRegistrar,
@@ -32,7 +43,11 @@ export function registerBrowserAgentDebugRoutes(
           targetId: tab.targetId,
           level: level.trim() || undefined,
         });
-        res.json({ ok: true, messages, targetId: tab.targetId });
+        res.json({
+          ok: true,
+          messages: withholdTakeoverEntries(profileName(ctx, req.query), messages),
+          targetId: tab.targetId,
+        });
       },
     });
   });
@@ -53,7 +68,11 @@ export function registerBrowserAgentDebugRoutes(
           targetId: tab.targetId,
           clear,
         });
-        res.json({ ok: true, targetId: tab.targetId, ...result });
+        res.json({
+          ok: true,
+          targetId: tab.targetId,
+          errors: withholdTakeoverEntries(profileName(ctx, req.query), result.errors),
+        });
       },
     });
   });
@@ -76,7 +95,11 @@ export function registerBrowserAgentDebugRoutes(
           filter: filter.trim() || undefined,
           clear,
         });
-        res.json({ ok: true, targetId: tab.targetId, ...result });
+        res.json({
+          ok: true,
+          targetId: tab.targetId,
+          requests: withholdTakeoverEntries(profileName(ctx, req.query), result.requests),
+        });
       },
     });
   });

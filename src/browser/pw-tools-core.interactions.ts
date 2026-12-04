@@ -15,6 +15,30 @@ import {
   toAIFriendlyError,
 } from "./pw-tools-core.shared.js";
 import { closePageViaPlaywright, resizeViewportViaPlaywright } from "./pw-tools-core.snapshot.js";
+import type { Page } from "playwright-core";
+
+// Aillium: a ref from an old snapshot used to cost the full 8 s interaction
+// timeout before failing. Refs come from a snapshot, so the element existed;
+// if it's gone for ~1 s it's stale and the agent should re-snapshot now.
+const STALE_REF_GRACE_MS = 1_000;
+export async function liveRefLocator(page: Page, ref: string, graceMs = STALE_REF_GRACE_MS) {
+  const locator = refLocator(page, ref);
+  if (typeof (locator as { count?: unknown }).count !== "function") {
+    return locator;
+  }
+  const deadline = Date.now() + graceMs;
+  while (true) {
+    if ((await Promise.resolve().then(() => locator.count()).catch(() => 0)) > 0) {
+      return locator;
+    }
+    if (Date.now() >= deadline) {
+      throw new Error(
+        `Element "${ref}" is no longer on the page (the page changed since the last snapshot). Take a new snapshot and use a ref from it.`,
+      );
+    }
+    await new Promise((resolve) => setTimeout(resolve, 150));
+  }
+}
 
 type TargetOpts = {
   cdpUrl: string;
@@ -92,7 +116,7 @@ export async function clickViaPlaywright(opts: {
   const page = await getRestoredPageForTarget(opts);
   const label = resolved.ref ?? resolved.selector!;
   const locator = resolved.ref
-    ? refLocator(page, requireRef(resolved.ref))
+    ? await liveRefLocator(page, requireRef(resolved.ref))
     : page.locator(resolved.selector!);
   const timeout = resolveInteractionTimeoutMs(opts.timeoutMs);
   try {
@@ -130,7 +154,7 @@ export async function hoverViaPlaywright(opts: {
   const page = await getRestoredPageForTarget(opts);
   const label = resolved.ref ?? resolved.selector!;
   const locator = resolved.ref
-    ? refLocator(page, requireRef(resolved.ref))
+    ? await liveRefLocator(page, requireRef(resolved.ref))
     : page.locator(resolved.selector!);
   try {
     await locator.hover({
@@ -154,10 +178,10 @@ export async function dragViaPlaywright(opts: {
   const resolvedEnd = requireRefOrSelector(opts.endRef, opts.endSelector);
   const page = await getRestoredPageForTarget(opts);
   const startLocator = resolvedStart.ref
-    ? refLocator(page, requireRef(resolvedStart.ref))
+    ? await liveRefLocator(page, requireRef(resolvedStart.ref))
     : page.locator(resolvedStart.selector!);
   const endLocator = resolvedEnd.ref
-    ? refLocator(page, requireRef(resolvedEnd.ref))
+    ? await liveRefLocator(page, requireRef(resolvedEnd.ref))
     : page.locator(resolvedEnd.selector!);
   const startLabel = resolvedStart.ref ?? resolvedStart.selector!;
   const endLabel = resolvedEnd.ref ?? resolvedEnd.selector!;
@@ -185,7 +209,7 @@ export async function selectOptionViaPlaywright(opts: {
   const page = await getRestoredPageForTarget(opts);
   const label = resolved.ref ?? resolved.selector!;
   const locator = resolved.ref
-    ? refLocator(page, requireRef(resolved.ref))
+    ? await liveRefLocator(page, requireRef(resolved.ref))
     : page.locator(resolved.selector!);
   try {
     await locator.selectOption(opts.values, {
@@ -228,7 +252,7 @@ export async function typeViaPlaywright(opts: {
   const page = await getRestoredPageForTarget(opts);
   const label = resolved.ref ?? resolved.selector!;
   const locator = resolved.ref
-    ? refLocator(page, requireRef(resolved.ref))
+    ? await liveRefLocator(page, requireRef(resolved.ref))
     : page.locator(resolved.selector!);
   const timeout = resolveInteractionTimeoutMs(opts.timeoutMs);
   try {
@@ -429,7 +453,7 @@ export async function scrollIntoViewViaPlaywright(opts: {
 
   const label = resolved.ref ?? resolved.selector!;
   const locator = resolved.ref
-    ? refLocator(page, requireRef(resolved.ref))
+    ? await liveRefLocator(page, requireRef(resolved.ref))
     : page.locator(resolved.selector!);
   try {
     await locator.scrollIntoViewIfNeeded({ timeout });
