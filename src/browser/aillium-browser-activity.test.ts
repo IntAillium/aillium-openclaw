@@ -1,5 +1,8 @@
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  assertBrowserLaunchAdmitted,
+  BrowserAdmissionError,
+  readAvailableMemoryMiB,
   addBrowserStreamViewer,
   browserStreamViewerCount,
   noteBrowserActivity,
@@ -82,5 +85,58 @@ describe("shouldSkipProfileBootstrap", () => {
     const full = "/home/node/.cache/ms-playwright/chromium-1208/chrome-linux64/chrome";
     expect(shouldSkipProfileBootstrap(full, {})).toBe(false);
     expect(shouldSkipProfileBootstrap(full, { AILLIUM_BROWSER_SKIP_BOOTSTRAP: "1" })).toBe(true);
+  });
+});
+
+describe("cloud browser launch admission", () => {
+  const state = (running: string[]) => ({
+    profiles: new Map(
+      ["openclaw", "other", "third"].map((name) => [
+        name,
+        { running: running.includes(name) ? { startedAt: 1 } : null },
+      ]),
+    ),
+  });
+
+  it("is off unless configured", async () => {
+    await expect(
+      assertBrowserLaunchAdmitted({ state: state(["other", "third"]) as never, profile: "openclaw", env: {} }),
+    ).resolves.toBeUndefined();
+  });
+
+  it("refuses a second Chrome when one is the limit, without touching the running one", async () => {
+    await expect(
+      assertBrowserLaunchAdmitted({
+        state: state(["other"]) as never,
+        profile: "openclaw",
+        env: { AILLIUM_BROWSER_MAX_RUNNING: "1" },
+      }),
+    ).rejects.toBeInstanceOf(BrowserAdmissionError);
+    await expect(
+      assertBrowserLaunchAdmitted({
+        state: state(["openclaw"]) as never,
+        profile: "openclaw",
+        env: { AILLIUM_BROWSER_MAX_RUNNING: "1" },
+      }),
+    ).resolves.toBeUndefined();
+  });
+
+  it("refuses to launch when free memory is under the floor", async () => {
+    const env = { AILLIUM_BROWSER_MIN_AVAILABLE_MIB: "900" };
+    await expect(
+      assertBrowserLaunchAdmitted({ state: state([]) as never, profile: "openclaw", env, availableMiB: async () => 600 }),
+    ).rejects.toThrow(/short of memory/);
+    await expect(
+      assertBrowserLaunchAdmitted({ state: state([]) as never, profile: "openclaw", env, availableMiB: async () => 2400 }),
+    ).resolves.toBeUndefined();
+    // Unknown memory never blocks the browser.
+    await expect(
+      assertBrowserLaunchAdmitted({ state: state([]) as never, profile: "openclaw", env, availableMiB: async () => null }),
+    ).resolves.toBeUndefined();
+  });
+
+  it("reads MemAvailable in MiB", async () => {
+    expect(await readAvailableMemoryMiB(async () => "MemTotal: 8000000 kB\nMemAvailable:    2097152 kB\n")).toBe(2048);
+    expect(await readAvailableMemoryMiB(async () => { throw new Error("no proc"); })).toBeNull();
   });
 });

@@ -1,3 +1,5 @@
+import { BrowserError } from "./errors.js";
+import { readFile } from "node:fs/promises";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { logBrowserTiming } from "./aillium-browser-timing.js";
 import { activeOperatorLease, withBrowserProfileLock } from "./operator-control.js";
@@ -152,4 +154,70 @@ export function resetBrowserActivityForTests(): void {
   lastActivity.clear();
   streamViewers.clear();
   stopBrowserIdleReaper();
+}
+
+// Aillium: launch admission for the cloud browser on a small VPS. Two limits,
+// both opt-in so default OpenClaw behavior is unchanged:
+//   AILLIUM_BROWSER_MAX_RUNNING      how many managed Chromes may run at once
+//   AILLIUM_BROWSER_MIN_AVAILABLE_MIB refuse a new launch below this much free RAM
+// A running browser is never killed to make room; the new launch waits instead.
+
+/** 503: the request is fine, the server just can't take it right now. */
+export class BrowserAdmissionError extends BrowserError {
+  constructor(message: string) {
+    super(message, 503);
+    this.name = "BrowserAdmissionError";
+  }
+}
+
+export function resolveBrowserAdmission(env: NodeJS.ProcessEnv = process.env) {
+  const int = (raw: string | undefined) => {
+    const value = Number(raw ?? "");
+    return Number.isSafeInteger(value) && value > 0 ? value : 0;
+  };
+  return {
+    maxRunning: int(env.AILLIUM_BROWSER_MAX_RUNNING),
+    minAvailableMiB: int(env.AILLIUM_BROWSER_MIN_AVAILABLE_MIB),
+  };
+}
+
+/** MemAvailable from /proc/meminfo in MiB, or null where it can't be read. */
+export async function readAvailableMemoryMiB(
+  read: (file: string) => Promise<string> = (file) => readFile(file, "utf8"),
+): Promise<number | null> {
+  try {
+    const kib = Number((await read("/proc/meminfo")).match(/^MemAvailable:\s+(\d+)/m)?.[1]);
+    return Number.isFinite(kib) ? Math.floor(kib / 1024) : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function assertBrowserLaunchAdmitted(params: {
+  state: Pick<BrowserServerState, "profiles">;
+  profile: string;
+  env?: NodeJS.ProcessEnv;
+  availableMiB?: () => Promise<number | null>;
+}): Promise<void> {
+  const policy = resolveBrowserAdmission(params.env);
+  if (policy.maxRunning) {
+    const running = [...params.state.profiles]
+      .filter(([name, runtime]) => name !== params.profile && runtime.running)
+      .map(([name]) => name);
+    if (running.length >= policy.maxRunning) {
+      logBrowserTiming("launch_refused", { profile: params.profile, reason: "max_running" });
+      throw new BrowserAdmissionError(
+        `The cloud browser is busy with another task (${running.length} of ${policy.maxRunning} running). Try again when it finishes.`,
+      );
+    }
+  }
+  if (policy.minAvailableMiB) {
+    const available = await (params.availableMiB ?? readAvailableMemoryMiB)();
+    if (available !== null && available < policy.minAvailableMiB) {
+      logBrowserTiming("launch_refused", { profile: params.profile, reason: "memory", available });
+      throw new BrowserAdmissionError(
+        `The server is short of memory (${available} MiB free), so the cloud browser can't start right now. Try again shortly.`,
+      );
+    }
+  }
 }

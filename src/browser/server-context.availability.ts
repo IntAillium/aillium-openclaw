@@ -1,3 +1,4 @@
+import { assertBrowserLaunchAdmitted } from "./aillium-browser-activity.js";
 import {
   PROFILE_ATTACH_RETRY_TIMEOUT_MS,
   PROFILE_POST_RESTART_WS_TIMEOUT_MS,
@@ -224,6 +225,8 @@ export function createProfileAvailability({
             : `Browser attachOnly is enabled and profile "${profile.name}" is not running.`,
         );
       }
+      // Aillium: respect the VPS browser limits before starting a new Chrome.
+      await assertBrowserLaunchAdmitted({ state: current, profile: profile.name });
       const launched = await launchOpenClawChrome(current.resolved, profile);
       attachRunning(launched);
       try {
