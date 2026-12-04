@@ -81,9 +81,81 @@ export function activeOperatorLease(profile: string): Lease | undefined {
   const current = leases.get(profile);
   if (current && current.expiresAt <= Date.now()) {
     leases.delete(profile);
+    endSensitiveWindow(profile, current.expiresAt);
     return undefined;
   }
   return current;
+}
+
+// Aillium: takeover privacy. While a person controls the browser (for example
+// typing a password or MFA code) the agent must not observe the page, and
+// anything recorded meanwhile (console lines, request URLs) is withheld from it
+// afterwards. Each takeover also bumps a generation so the agent's element refs
+// from before the takeover are treated as stale and it must re-snapshot.
+type Window = { start: number; end?: number };
+const sensitiveWindows = new Map<string, Window[]>();
+const generations = new Map<string, number>();
+const agentSnapshotGeneration = new Map<string, number>();
+const MAX_WINDOWS = 20;
+
+function bumpGeneration(profile: string) {
+  generations.set(profile, (generations.get(profile) ?? 0) + 1);
+}
+
+function startSensitiveWindow(profile: string, at = Date.now()) {
+  const windows = sensitiveWindows.get(profile) ?? [];
+  windows.push({ start: at });
+  while (windows.length > MAX_WINDOWS) {
+    windows.shift();
+  }
+  sensitiveWindows.set(profile, windows);
+  bumpGeneration(profile);
+}
+
+function endSensitiveWindow(profile: string, at = Date.now()) {
+  const open = sensitiveWindows.get(profile)?.findLast((window) => window.end === undefined);
+  if (open) {
+    open.end = at;
+  }
+  bumpGeneration(profile);
+}
+
+/** True when this timestamp falls inside a person's takeover of the profile. */
+export function duringOperatorTakeover(profile: string, timestamp: string | number | undefined) {
+  const at = typeof timestamp === "number" ? timestamp : Date.parse(String(timestamp ?? ""));
+  if (!Number.isFinite(at)) {
+    return false;
+  }
+  return (sensitiveWindows.get(profile) ?? []).some(
+    (window) => at >= window.start && at <= (window.end ?? Number.POSITIVE_INFINITY),
+  );
+}
+
+/** Drops entries recorded while a person had control. */
+export function withholdTakeoverEntries<T extends { timestamp?: string }>(profile: string, entries: T[]) {
+  return entries.filter((entry) => !duringOperatorTakeover(profile, entry.timestamp));
+}
+
+export function takeoverGeneration(profile: string) {
+  return generations.get(profile) ?? 0;
+}
+
+/** Called when the agent takes a snapshot: its refs are current from here. */
+export function noteAgentSnapshot(profile: string) {
+  agentSnapshotGeneration.set(profile, takeoverGeneration(profile));
+}
+
+/** The person changed the page since the agent last looked; its refs are stale. */
+export function agentRefsStale(profile: string) {
+  const seen = agentSnapshotGeneration.get(profile);
+  return seen !== undefined && seen !== takeoverGeneration(profile);
+}
+
+export function resetTakeoverStateForTests() {
+  leases.clear();
+  sensitiveWindows.clear();
+  generations.clear();
+  agentSnapshotGeneration.clear();
 }
 // One queue also drains an agent action already running when takeover is requested.
 export async function withBrowserProfileLock<T>(profile: string, fn: () => Promise<T>): Promise<T> {
@@ -124,6 +196,7 @@ export async function runOperatorControl(ctx: BrowserRouteContext, request: Cont
         expiresAt: Date.now() + TTL,
       };
       leases.set(request.profile, current);
+      startSensitiveWindow(request.profile);
     } else if (!current || current.id !== request.leaseId || current.owner !== request.owner) {
       throw new OperatorControlError(
         409,
@@ -132,6 +205,7 @@ export async function runOperatorControl(ctx: BrowserRouteContext, request: Cont
     }
     if (request.action === "release") {
       leases.delete(request.profile);
+      endSensitiveWindow(request.profile);
       return { available: true, released: true };
     }
     const held = current;
@@ -265,11 +339,15 @@ export async function runOperatorControl(ctx: BrowserRouteContext, request: Cont
     } catch (error) {
       // A rejected input can be retried with a fresh frame; transport failures
       // release the lease so a disconnected operator cannot strand the agent.
-      if (!(error instanceof OperatorControlError) || error.status !== 409) {
-        leases.delete(request.profile);
-      }
-      if (request.action === "acquire") {
-        leases.delete(request.profile);
+      if (
+        !(error instanceof OperatorControlError) ||
+        error.status !== 409 ||
+        request.action === "acquire"
+      ) {
+        if (leases.get(request.profile)?.id === held.id) {
+          leases.delete(request.profile);
+          endSensitiveWindow(request.profile);
+        }
       }
       throw error;
     }
