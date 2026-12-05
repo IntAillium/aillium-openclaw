@@ -47,6 +47,30 @@ describe("aillium_workspace tool", () => {
     });
   });
 
+  it("exposes and forwards the native department calendar scope", async () => {
+    configure();
+    const tool = createAilliumWorkspaceTool({ agentSessionKey: "agent:main:s1" });
+    expect(tool?.parameters).toHaveProperty("properties.calendar_scope");
+    const fetchImpl = vi.fn(async () => new Response(JSON.stringify({ eventId: "native-block" })));
+    const args = {
+      calendar_scope: "department",
+      title: "Internal hold",
+      start: "2027-01-11T14:00:00Z",
+      end: "2027-01-11T14:30:00Z",
+    };
+    await callAilliumWorkspace({
+      sessionKey: "agent:main:s1",
+      action: "meeting_create",
+      args,
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    const [, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+    expect(JSON.parse(init.body as string)).toMatchObject({
+      action: "meeting_create",
+      params: args,
+    });
+  });
+
   it("passes on Core's own explanation when a call is refused", async () => {
     configure();
     const fetchImpl = vi.fn(
