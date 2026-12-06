@@ -21,6 +21,8 @@ export const AILLIUM_WORKSPACE_ACTIONS = [
   "task_update",
   "calendar_list",
   "meeting_create",
+  "assist_prepare_booking",
+  "assist_prepare_handoff",
   "ask_department",
   "department_reply",
   "projects_list",
@@ -100,6 +102,45 @@ const CreativeAssetDraftSchema = Type.Object(
 
 const AilliumWorkspaceSchema = Type.Object({
   action: stringEnum(AILLIUM_WORKSPACE_ACTIONS, { description: "What to do." }),
+  booking_proposal: Type.Optional(
+    Type.Object(
+      {
+        calendarKey: Type.String({
+          description: "Exact authorised target (native:personal for own native calendar).",
+        }),
+        title: Type.String(),
+        startAt: Type.String({ description: "ISO 8601 with explicit offset." }),
+        endAt: Type.String({ description: "ISO 8601 with explicit offset." }),
+        timeZone: Type.String(),
+        description: Type.Optional(Type.String()),
+        location: Type.Optional(Type.String()),
+        attendeeUserIds: Type.Optional(Type.Array(Type.String())),
+        attendeeEmails: Type.Optional(Type.Array(Type.String())),
+        secondaryCalendarKey: Type.Optional(Type.String()),
+      },
+      {
+        additionalProperties: false,
+        description:
+          "assist_prepare_booking only. Prepares a verified human approval; does not book or invite.",
+      },
+    ),
+  ),
+  handoff_proposal: Type.Optional(
+    Type.Object(
+      {
+        agentId: Type.String({ description: "Known eligible receiving Agent ID, never guessed." }),
+        objective: Type.String(),
+        deliverable: Type.String(),
+        dueAt: Type.Optional(Type.String()),
+      },
+      {
+        additionalProperties: false,
+        description:
+          "assist_prepare_handoff only. One agent, one brief; no shared records or onward delegation.",
+      },
+    ),
+  ),
+
   calendar_scope: optionalStringEnum(["department"] as const, {
     description:
       "meeting_create only: department creates an internal time block in the running department's native Aillium calendar; omit for connected Lark.",
@@ -305,11 +346,29 @@ export async function callAilliumWorkspace(params: {
   if (!params.sessionKey) {
     throw new Error("Aillium workspace tools only work inside an Aillium task.");
   }
-  const { action: _action, creative_input: creativeInput, ...rest } = params.args;
+  const {
+    action: _action,
+    creative_input: creativeInput,
+    booking_proposal: booking,
+    handoff_proposal: handoff,
+    ...rest
+  } = params.args;
+  if (
+    (params.action === "assist_prepare_booking" &&
+      (!booking || typeof booking !== "object" || Array.isArray(booking))) ||
+    (params.action === "assist_prepare_handoff" &&
+      (!handoff || typeof handoff !== "object" || Array.isArray(handoff)))
+  ) {
+    throw new Error("Supply the exact structured Assist proposal.");
+  }
   const actionParams =
     params.action === "creative_asset_create" && creativeInput !== undefined
       ? { ...rest, marketing_input: creativeInput }
-      : rest;
+      : params.action === "assist_prepare_booking"
+        ? booking
+        : params.action === "assist_prepare_handoff"
+          ? handoff
+          : rest;
   const timeoutMs =
     params.action === "ask_department" || params.action === "department_reply"
       ? ASK_TIMEOUT_MS
@@ -363,6 +422,7 @@ export function createAilliumWorkspaceTool(opts?: {
       "Lark tasks: tasks_list (status), task_create (summary, description, due, assignees), task_update (task_id, completed, ...).",
       "Calendar: use meeting_create with calendar_scope=department (title, start, end; no attendees) for an explicitly requested internal time block on your own department calendar, if enabled by an admin. Do not fall back to Lark when department access is denied. For connected Lark, use calendar_list or meeting_create without calendar_scope.",
       'Uses Aillium\'s own Lark account unless account="mine".',
+      "For Assist, use assist_prepare_booking (booking_proposal) or assist_prepare_handoff (handoff_proposal). Wait for a named human to approve. Never call meeting_create or ask_department as a fallback to carry out an Assist proposal. Report the approval link, not a booking or assigned task, until completion is confirmed.",
       "Departments: ask_department (department, question, context) asks that department's AI and returns its reviewed answer; ask the same department again to follow up. If it is still working, department_reply (ref) checks again. departments_live_status shows what every department is currently working on.",
       "Aillium CRM: crm_attention_list (customers needing attention or awaiting replies), crm_customer_status (customer = name/domain/id), crm_prepare_followup (customer, contact_email, title = subject, content = body; drafts and submits for approval), crm_meeting_prep (horizon_days = 2 prepares briefings for upcoming meetings), crm_upsert_customer (customer, website, contact_name, contact_email, contact_phone, amount_gbp), crm_pipeline_summary (pipeline stages, proposals awaiting response, and revenue tiers).",
       "Finance & Accounting: accounting_create_sales_invoice (deal_id or customer, amount_gbp; prepares sales invoice awaiting Finance approval), accounting_payment_status (customer, invoice_number, horizon_days; checks paid, due, and overdue invoices), accounting_process_bill (supplier_name, invoice_number, amount_gbp, vat_gbp, due, description), finance_expected_cashflow (horizon_days = 30; verified receivables vs payables).",

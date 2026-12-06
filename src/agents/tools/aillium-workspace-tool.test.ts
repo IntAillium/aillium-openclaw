@@ -71,6 +71,58 @@ describe("aillium_workspace tool", () => {
     });
   });
 
+  it("sends only the nested Assist proposal and returns the approval state", async () => {
+    configure();
+    const fetchImpl = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ status: "AWAITING_APPROVAL", approvalId: "approval1" })),
+    );
+    const booking = {
+      calendarKey: "native:personal",
+      title: "Internal meeting",
+      startAt: "2027-01-11T14:00:00Z",
+      endAt: "2027-01-11T14:30:00Z",
+      timeZone: "Europe/London",
+    };
+    const handoff = {
+      agentId: "verified-agent",
+      objective: "Summarise the issue",
+      deliverable: "A checklist",
+    };
+    const calls = [
+      {
+        action: "assist_prepare_booking",
+        args: { booking_proposal: booking, title: "not authoritative" },
+        expected: booking,
+      },
+      { action: "assist_prepare_handoff", args: { handoff_proposal: handoff }, expected: handoff },
+    ];
+    for (const [index, fixture] of calls.entries()) {
+      await expect(
+        callAilliumWorkspace({
+          sessionKey: "agent:main:s1",
+          action: fixture.action,
+          args: fixture.args,
+          fetchImpl: fetchImpl as unknown as typeof fetch,
+        }),
+      ).resolves.toMatchObject({ status: "AWAITING_APPROVAL" });
+      const [, init] = fetchImpl.mock.calls[index] as unknown as [string, RequestInit];
+      expect(JSON.parse(init.body as string)).toMatchObject({
+        action: fixture.action,
+        params: fixture.expected,
+      });
+    }
+    await expect(
+      callAilliumWorkspace({
+        sessionKey: "agent:main:s1",
+        action: "assist_prepare_handoff",
+        args: {},
+        fetchImpl: fetchImpl as unknown as typeof fetch,
+      }),
+    ).rejects.toThrow(/structured Assist proposal/);
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+  });
+
   it("passes on Core's own explanation when a call is refused", async () => {
     configure();
     const fetchImpl = vi.fn(
