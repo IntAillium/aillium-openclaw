@@ -213,6 +213,12 @@ const AilliumOfficeSchema = Type.Object({
   approval_id: Type.Optional(
     Type.String({ description: "After a person approves: the approvalId from approval_required." }),
   ),
+  open_window: Type.Optional(
+    Type.Boolean({
+      description:
+        "Open or focus the AilliumOS app window for this file (default true for Docs, Sheets, Slides and PDF; default false for quick Notes unless true).",
+    }),
+  ),
   limit: Type.Optional(Type.Number({ description: "List actions: how many to return." })),
 });
 
@@ -265,8 +271,9 @@ export function createAilliumOfficeTool(opts?: { agentSessionKey?: string }): An
     label: "Aillium Office",
     name: "aillium_office",
     description: [
-      "Create, read and edit the business's own files in Aillium Drive: Docs, Sheets, Slides, PDFs and Notes. Use this (not the browser) for documents, spreadsheets and presentations.",
-      "Find: files.search (query), files.list (view, folder), files.open (file). Save new files with location my|org|department or folder.",
+      "Create, read and edit the business's own files in Aillium Drive: Docs, Sheets, Slides, PDFs and Notes. Always use this first (not external drives or the browser) for notes, documents, spreadsheets and presentations.",
+      "Medium rule: for quick jots/reminders use notes.create (stays inline in chat unless open_window=true); whenever a structured document, guide, policy, proposal, report, spreadsheet or presentation fits the request, create the Doc/Sheet/Slides first so its app window opens for the user, continue building the content inside that file, and keep your chat reply brief instead of pasting the whole document into chat.",
+      "Find: files.search (query), files.list (view, folder), files.open (file). Save new files with location my|org|department|project (+ project_id, milestone_id) or folder.",
       "Docs/Notes: docs.create (title, content as Markdown), docs.insert, docs.replace (heading+content, or find+replace), docs.insert_table (rows), docs.edit (operations). notes.extract_tasks lists to-dos.",
       "Sheets: sheets.create (title, rows), sheets.write_range (start, values), sheets.set_formula, sheets.read_range, sheets.calculate, sheets.create_chart. Always use formulas for totals and calculations; the engine works out the numbers.",
       "Slides: slides.create (title, slides[{title, bullets, notes}]), slides.add_slide, slides.update_slide, slides.add_chart (labels+series, or from_sheet+range), slides.set_notes.",

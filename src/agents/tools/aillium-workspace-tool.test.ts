@@ -69,4 +69,40 @@ describe("aillium_workspace tool", () => {
       /inside an Aillium task/,
     );
   });
+
+  it("exposes Finance & Accounting, Codespace, Projects, Create and Support actions to OpenClaw agents", async () => {
+    configure();
+    const tool = createAilliumWorkspaceTool({ agentSessionKey: "agent:main:s1" });
+    expect(tool?.description).toContain("Finance & Accounting");
+    expect(tool?.description).toContain("Codespace");
+    const fetchImpl = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ ok: true, journalId: "jnl-1", total: "£120.50" }), {
+          status: 200,
+        }),
+    );
+    const result = await callAilliumWorkspace({
+      sessionKey: "agent:main:s1",
+      action: "finance_journal_draft",
+      args: {
+        action: "finance_journal_draft",
+        reference: "JNL-1",
+        memo: "Hosting",
+        evidence: "INV-1",
+        request_approval: true,
+        lines: [
+          { account: "6000", debit_pounds: "120.50", credit_pounds: "0" },
+          { account: "1000", debit_pounds: "0", credit_pounds: "120.50" },
+        ],
+      },
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    expect(result).toEqual({ ok: true, journalId: "jnl-1", total: "£120.50" });
+    const [, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+    expect(JSON.parse(init.body as string)).toMatchObject({
+      sessionKey: "agent:main:s1",
+      action: "finance_journal_draft",
+      params: { reference: "JNL-1", request_approval: true },
+    });
+  });
 });
