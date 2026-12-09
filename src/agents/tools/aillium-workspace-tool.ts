@@ -27,6 +27,12 @@ export const AILLIUM_WORKSPACE_ACTIONS = [
   "project_update",
   "codespace_start",
   "codespace_status",
+  "sales_discover_leads",
+  "sales_research_company",
+  "sales_get_dossier",
+  "sales_draft_outreach",
+  "sales_strategy_feedback",
+  "sales_analytics_summary",
 ] as const;
 
 // Asking a department waits for its answer, so allow well past Core's own wait.
@@ -96,6 +102,35 @@ const AilliumWorkspaceSchema = Type.Object({
         "project_update / codespace_start / codespace_status: the project id from projects_list.",
     }),
   ),
+  source_key: Type.Optional(
+    Type.String({
+      description:
+        "sales_discover_leads: UK official data source key (e.g. companies-house-rest, find-a-tender, contracts-finder, fsa-fhrs, cqc-syndication, nhs-ods-ord, ukri-gtr).",
+    }),
+  ),
+  query: Type.Optional(
+    Type.String({ description: "sales_discover_leads: search keyword or sector." }),
+  ),
+  region: Type.Optional(
+    Type.String({ description: "sales_discover_leads: UK region or locality." }),
+  ),
+  sic_code: Type.Optional(
+    Type.String({ description: "sales_discover_leads: UK SIC 2007 code." }),
+  ),
+  prospect_id: Type.Optional(
+    Type.String({
+      description: "sales_research_company / sales_get_dossier / sales_draft_outreach: prospect UUID.",
+    }),
+  ),
+  recipient_email: Type.Optional(
+    Type.String({ description: "sales_draft_outreach: verified corporate email address." }),
+  ),
+  recipient_name: Type.Optional(
+    Type.String({ description: "sales_draft_outreach: recipient name when known." }),
+  ),
+  objective: Type.Optional(
+    Type.String({ description: "sales_strategy_feedback: strategic objective for Master Agent review." }),
+  ),
   limit: Type.Optional(Type.Number({ description: "List actions: how many to return." })),
 });
 
@@ -163,6 +198,7 @@ export function createAilliumWorkspaceTool(opts?: {
       "Calendar: calendar_list, meeting_create (title, start, end, attendees, location, description).",
       'Uses Aillium\'s own Lark account unless account="mine".',
       "Departments: ask_department (department, question, context) asks that department's AI and returns its reviewed answer; ask the same department again to follow up. If it is still working, department_reply (ref) checks again.",
+      "Sales Intelligence: sales_discover_leads (source_key, query, region, sic_code), sales_research_company (prospect_id), sales_get_dossier (prospect_id), sales_draft_outreach (prospect_id, recipient_email), sales_strategy_feedback (objective), sales_analytics_summary.",
       "Use UK dates and £ in anything you write.",
     ].join(" "),
     parameters: AilliumWorkspaceSchema,
