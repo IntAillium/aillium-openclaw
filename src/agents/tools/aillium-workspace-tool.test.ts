@@ -164,6 +164,42 @@ describe("aillium_workspace tool", () => {
     });
   });
 
+  it("forwards market_intelligence reads with view, area and competitor to Core", async () => {
+    configure();
+    const fetchImpl = vi.fn(
+      async () => new Response(JSON.stringify({ status: "ok", findings: [] }), { status: 200 }),
+    );
+    const result = await callAilliumWorkspace({
+      sessionKey: "agent:marketing:s1",
+      action: "market_intelligence",
+      args: {
+        action: "market_intelligence",
+        view: "findings",
+        area: "competitor",
+        competitor: "ClickUp",
+        query: "pricing",
+        limit: 5,
+      },
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    expect(result).toEqual({ status: "ok", findings: [] });
+    const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe("http://core.test/master-agent/runtime/tools");
+    expect(JSON.parse(init.body as string)).toEqual({
+      sessionKey: "agent:marketing:s1",
+      action: "market_intelligence",
+      params: {
+        view: "findings",
+        area: "competitor",
+        competitor: "ClickUp",
+        query: "pricing",
+        limit: 5,
+      },
+    });
+    const tool = createAilliumWorkspaceTool({ agentSessionKey: "agent:main:s1" });
+    expect(JSON.stringify(tool?.parameters)).toContain("market_intelligence");
+  });
+
   it("forwards authorised notify_owner structured sound events to Core", async () => {
     configure();
     const fetchImpl = vi.fn(
