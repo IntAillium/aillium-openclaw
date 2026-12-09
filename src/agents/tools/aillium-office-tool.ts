@@ -35,6 +35,9 @@ export const AILLIUM_OFFICE_ACTIONS = [
   "docs.replace",
   "docs.format",
   "docs.insert_table",
+  "docs.insert_chart",
+  "docs.insert_image",
+  "docs.insert_creative",
   "docs.edit",
   "docs.summarise",
   "sheets.create",
@@ -121,6 +124,12 @@ const AilliumOfficeSchema = Type.Object({
     description: "files.export / lark.export: file format.",
   }),
   version: Type.Optional(Type.Number({ description: "files.restore_version: version number." })),
+  base_revision: Type.Optional(Type.Integer({ minimum: 1, description: "Revision returned by the latest file read. Pass it when editing an existing file." })),
+  source_version: Type.Optional(Type.Integer({ minimum: 1, description: "Published version of the source asset. Omit to use its current published version." })),
+  from_image: Type.Optional(Type.String({ description: "docs.insert_image: Drive file ID for a saved raster image or Creative Studio PNG export." })),
+  brand_id: Type.Optional(Type.String({ description: "docs.create / slides.create: reviewed brand ID discovered through marketing_brand_profile." })),
+  design_id: Type.Optional(Type.String({ description: "docs.insert_creative: existing Creative Studio project to embed by revision." })),
+  page_id: Type.Optional(Type.String({ description: "docs.insert_creative: the artboard ID. Omit for the first artboard." })),
   heading: Type.Optional(
     Type.String({ description: "docs.replace / docs.format: the section heading to work on." }),
   ),
@@ -186,7 +195,7 @@ const AilliumOfficeSchema = Type.Object({
   ),
   from_sheet: Type.Optional(
     Type.String({
-      description: "slides.add_chart: take the data from this spreadsheet (with range).",
+      description: "docs.insert_chart / slides.add_chart: take the data from this spreadsheet (with range).",
     }),
   ),
   pages: Type.Optional(
@@ -267,7 +276,7 @@ export function createAilliumOfficeTool(opts?: { agentSessionKey?: string }): An
     description: [
       "Create, read and edit the business's own files in Aillium Drive: Docs, Sheets, Slides, PDFs and Notes. Use this (not the browser) for documents, spreadsheets and presentations.",
       "Find: files.search (query), files.list (view, folder), files.open (file). Save new files with location my|org|department or folder.",
-      "Docs/Notes: docs.create (title, content as Markdown), docs.insert, docs.replace (heading+content, or find+replace), docs.insert_table (rows), docs.edit (operations). notes.extract_tasks lists to-dos.",
+      "Docs/Notes: docs.create (title, content as Markdown), docs.insert, docs.replace, docs.insert_table (rows), docs.insert_chart (from_sheet, range), docs.insert_image (from_image), docs.insert_creative (brand_id, design_id, optional page_id). Pass source_version to pin an exact saved revision. Reopen an existing file and pass its base_revision before changing it. notes.extract_tasks lists to-dos.",
       "Sheets: sheets.create (title, rows), sheets.write_range (start, values), sheets.set_formula, sheets.read_range, sheets.calculate, sheets.create_chart. Always use formulas for totals and calculations; the engine works out the numbers.",
       "Slides: slides.create (title, slides[{title, bullets, notes}]), slides.add_slide, slides.update_slide, slides.add_chart (labels+series, or from_sheet+range), slides.set_notes.",
       "PDF: pdf.extract_text, pdf.metadata, pdf.merge (files), pdf.split (pages), pdf.reorder (order), pdf.rotate, pdf.delete_pages, pdf.fill_form (form_values).",

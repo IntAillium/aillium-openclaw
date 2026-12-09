@@ -164,4 +164,40 @@ describe("aillium_workspace tool", () => {
     });
   });
 
+  it("forwards authorised notify_owner structured sound events to Core", async () => {
+    configure();
+    const fetchImpl = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({ delivered: true, deduplicated: false, soundEvent: "approval_required" }),
+          { status: 200 },
+        ),
+    );
+    const result = await callAilliumWorkspace({
+      sessionKey: "agent:finance:s1",
+      action: "notify_owner",
+      args: {
+        action: "notify_owner",
+        title: "Supplier invoice needs approval",
+        content: "Invoice #1042 for £2,400 requires sign-off.",
+        sound_event: "approval_required",
+        severity: "ACTION_REQUIRED",
+        portal_path: "/approvals",
+      },
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    expect(result).toMatchObject({ delivered: true, soundEvent: "approval_required" });
+    const [, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+    expect(JSON.parse(init.body as string)).toEqual({
+      sessionKey: "agent:finance:s1",
+      action: "notify_owner",
+      params: {
+        title: "Supplier invoice needs approval",
+        content: "Invoice #1042 for £2,400 requires sign-off.",
+        sound_event: "approval_required",
+        severity: "ACTION_REQUIRED",
+        portal_path: "/approvals",
+      },
+    });
+  });
 });

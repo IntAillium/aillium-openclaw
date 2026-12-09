@@ -31,13 +31,15 @@ const ANTHROPIC_SONNET_TEMPLATE_MODEL_IDS = ["claude-sonnet-4-5", "claude-sonnet
 const ZAI_GLM5_MODEL_ID = "glm-5";
 const ZAI_GLM5_TEMPLATE_MODEL_IDS = ["glm-4.7"] as const;
 
-// gemini-3.1-pro-preview / gemini-3.1-flash-preview are not yet in pi-ai's built-in
-// google-gemini-cli catalog. Clone the gemini-3-pro/flash-preview template so users
-// don't get "Unknown model" errors when Google releases a new minor version.
+// gemini-3.1-pro-preview / gemini-3.1-flash-preview / gemini-4-hydrogen may not yet
+// be in pi-ai's built-in Google catalogs. Clone the nearest gemini-3 template so users
+// don't get "Unknown model" errors when Google releases a new model before pi-ai updates.
 const GEMINI_3_1_PRO_PREFIX = "gemini-3.1-pro";
 const GEMINI_3_1_FLASH_PREFIX = "gemini-3.1-flash";
+const GEMINI_4_HYDROGEN_MODEL_ID = "gemini-4-hydrogen";
 const GEMINI_3_1_PRO_TEMPLATE_IDS = ["gemini-3-pro-preview"] as const;
 const GEMINI_3_1_FLASH_TEMPLATE_IDS = ["gemini-3-flash-preview"] as const;
+const GEMINI_4_HYDROGEN_TEMPLATE_IDS = ["gemini-3-pro-preview", "gemini-3-flash-preview"] as const;
 
 function resolveOpenAIGpt54ForwardCompatModel(
   provider: string,
@@ -282,7 +284,9 @@ function resolveGoogle31ForwardCompatModel(
   const lower = trimmed.toLowerCase();
 
   let templateIds: readonly string[];
-  if (lower.startsWith(GEMINI_3_1_PRO_PREFIX)) {
+  if (lower === GEMINI_4_HYDROGEN_MODEL_ID || lower.startsWith(`${GEMINI_4_HYDROGEN_MODEL_ID}-`)) {
+    templateIds = GEMINI_4_HYDROGEN_TEMPLATE_IDS;
+  } else if (lower.startsWith(GEMINI_3_1_PRO_PREFIX)) {
     templateIds = GEMINI_3_1_PRO_TEMPLATE_IDS;
   } else if (lower.startsWith(GEMINI_3_1_FLASH_PREFIX)) {
     templateIds = GEMINI_3_1_FLASH_TEMPLATE_IDS;
