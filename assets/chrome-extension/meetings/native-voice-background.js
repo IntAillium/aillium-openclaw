@@ -1,6 +1,7 @@
 import { isAllowedPortalSenderUrl } from '../background-utils.js'
 import { toOffscreen } from './meetings-background.js'
 import { DEFAULT_API } from './api.js'
+import { localVoiceModes } from './voice-modes.js'
 
 const UUID = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i
 const recent = new Map()
@@ -56,7 +57,9 @@ async function nativeVoice(msg, sender) {
   const payload = checkedVoiceMessage(msg, sender, chrome.runtime.id)
   if (payload.operation === 'probe') {
     const values = await chrome.storage.local.get(['pairingCode', 'ailliumStopped'])
-    return { capable: true, paired: Boolean(values.pairingCode) && !values.ailliumStopped }
+    // Only booleans leave Bridge: which modes are ready, never model files or paths.
+    const modes = await localVoiceModes().catch(() => ({ light: false }))
+    return { capable: true, paired: Boolean(values.pairingCode) && !values.ailliumStopped, voiceModes: { light: modes.light } }
   }
   if (active) throw Error('Bridge is already processing a voice request.')
   const now = Date.now()
