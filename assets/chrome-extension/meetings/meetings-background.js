@@ -6,17 +6,25 @@ import * as store from './store.js'
 import { platformFor } from './api.js'
 
 const OFFSCREEN = 'meetings/offscreen.html'
+const bridgeRecordingEnabled = () => false
 
-async function ensureOffscreen() {
-  const contexts = await chrome.runtime.getContexts({ contextTypes: ['OFFSCREEN_DOCUMENT'], documentUrls: [chrome.runtime.getURL(OFFSCREEN)] })
+let opening = null
+async function ensureOffscreen(nativeOnly) {
+  const contexts = await chrome.runtime.getContexts({ contextTypes: ['OFFSCREEN_DOCUMENT'],
+    documentUrls: [chrome.runtime.getURL(OFFSCREEN), chrome.runtime.getURL(OFFSCREEN + '?nativeVoice=1')] })
   if (contexts.length) return
-  await chrome.offscreen.createDocument({ url: OFFSCREEN, reasons: ['USER_MEDIA', 'WORKERS'], justification: 'Record meeting audio and transcribe it on this device.' })
+  if (!opening) opening = chrome.offscreen.createDocument({
+    url: nativeOnly ? OFFSCREEN + '?nativeVoice=1' : OFFSCREEN,
+    reasons: nativeOnly ? ['WORKERS'] : ['USER_MEDIA', 'WORKERS'],
+    justification: nativeOnly ? 'Process explicitly requested local meeting speech on this device.' : 'Record meeting audio and transcribe it on this device.',
+  }).finally(() => { opening = null })
+  await opening
 }
 
-export async function toOffscreen(type, payload = {}) {
-  await ensureOffscreen()
+export async function toOffscreen(type, payload = {}, nativeOnly = false) {
+  await ensureOffscreen(nativeOnly)
   const res = await chrome.runtime.sendMessage({ target: 'offscreen', type, ...payload })
-  if (!res?.ok) throw new Error(res?.error || 'The recorder did not respond')
+  if (!res?.ok) throw new Error(res?.error || 'Bridge audio processing did not respond')
   return res
 }
 
@@ -36,6 +44,9 @@ function setRecordingBadge(on) {
 
 /** Start recording. With a tab: its audio plus the microphone. Without: the microphone only (in person). */
 export async function startRecording(tab, overrides = {}) {
+  if (!bridgeRecordingEnabled()) throw new Error('Recording from Bridge is paused. Start or join the meeting in AilliumOS.')
+  // External and direct microphone capture are paused in this candidate. A native
+  // room needs a separate authenticated room grant; a visible URL is not authority.
   const state = await toOffscreen('meetings:state')
   if (state.recording) throw new Error('A meeting is already being recorded')
   const d = { ...(await defaults()), ...overrides }
@@ -136,7 +147,8 @@ export async function getMeetingsPortalSummary() {
 }
 
 export function installMeetingsMenus() {
-  chrome.contextMenus.create({ id: 'aillium-meeting-record', title: 'Record this meeting with Aillium', contexts: ['page', 'action'] }, () => void chrome.runtime.lastError)
+  chrome.contextMenus.remove('aillium-meeting-record', () => void chrome.runtime.lastError)
+  if (bridgeRecordingEnabled()) chrome.contextMenus.create({ id: 'aillium-meeting-record', title: 'Record this meeting with Aillium', contexts: ['page', 'action'] }, () => void chrome.runtime.lastError)
   chrome.contextMenus.create({ id: 'aillium-meeting-stop', title: 'Stop recording the meeting', contexts: ['page', 'action'] }, () => void chrome.runtime.lastError)
   chrome.contextMenus.create({ id: 'aillium-meetings-open', title: 'Open Aillium Meetings', contexts: ['action'] }, () => void chrome.runtime.lastError)
 }
@@ -170,7 +182,7 @@ export function handleMeetingsMenu(info, tab) {
 export function installMeetingsCommands() {
   chrome.commands?.onCommand.addListener((command, tab) => {
     if (command !== 'toggle-meeting-recording') return
-    void toOffscreen('meetings:state').then((s) => (s.recording ? stopRecording() : startRecording(tab)).catch(notifyError))
+    void toOffscreen('meetings:state').then((s) => (s.recording ? stopRecording() : startRecording(tab))).catch(notifyError)
   })
 }
 
@@ -186,6 +198,7 @@ export function handleMeetingsMessage(msg, sendResponse) {
     if (msg.type === 'meetings:stopRecording') return stopRecording()
     // Everything else goes to the offscreen document, which owns audio and models.
     const { type, ...rest } = msg
+    if (['meetings:nativeVoice', 'meetings:start'].includes(type.replace('meetings:page:', 'meetings:'))) throw Error('Use an active native meeting for this operation.')
     return toOffscreen(type.replace('meetings:page:', 'meetings:'), rest)
   }
   run().then((r) => sendResponse({ ok: true, ...(r || {}) }), (err) => sendResponse({ ok: false, error: String(err?.message || err) }))

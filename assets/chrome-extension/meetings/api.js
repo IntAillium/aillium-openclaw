@@ -26,13 +26,15 @@ export function validApi(value) {
   return url.origin
 }
 
-async function call(method, path, body) {
+async function call(method, path, body, { signal, redirect } = {}) {
   const { paired, pairingCode, api } = await connection()
   if (!paired) throw Object.assign(new Error('Pair this Chrome with Aillium in the extension options first.'), { offline: false, unpaired: true })
   let res
   try {
     res = await fetch(`${validApi(api)}/meetings/device/chrome${path}`, {
       method,
+      signal,
+      redirect,
       headers: { Authorization: `AilliumChrome ${pairingCode}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },
       body: body ? JSON.stringify(body) : undefined,
     })
@@ -53,7 +55,7 @@ async function call(method, path, body) {
   return json
 }
 
-export const context = () => call('GET', '/context')
+export const context = (options) => call('GET', '/context', undefined, options)
 export const vocabulary = () => call('GET', '/vocabulary')
 export const upsertMeeting = (body) => call('POST', '/meetings', body)
 export const uploadTranscript = (id, body) => call('POST', `/meetings/${encodeURIComponent(id)}/transcripts`, body)

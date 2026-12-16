@@ -33,6 +33,17 @@ async function vad() {
   return loaded.get('vad')
 }
 
+// One short, user-requested microphone clip. Never call catalogue(), sync or vocabulary here.
+export async function transcribeNativeVoice(samples, allowedAsr) {
+  const permits = new Set(Array.isArray(allowedAsr) ? allowedAsr : [])
+  const available = (await models.installed()).filter((item) => item.role === 'asr'
+    && item.id.startsWith('whisper-') && permits.has(item.id)).sort((a, b) => a.bytes - b.bytes)
+  if (!available.length) throw Error('Install a workspace-permitted Hear model in Aillium Bridge first.')
+  const engine = await whisper(available[0].id)
+  const segments = await transcribeChannel(engine, samples, { language: 'en', channel: 'MIC', vad: await vad().catch(() => null) })
+  return segments.map((segment) => segment.text).join(' ').trim()
+}
+
 /** Release models (memory pressure, or the person changed profile). */
 export function unloadModels() {
   loaded.clear()

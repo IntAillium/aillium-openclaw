@@ -167,12 +167,12 @@
         <div class="card">
           <h2>Connect to Aillium</h2>
           <p>
-            If you downloaded Aillium Bridge from your Aillium Settings, it connects automatically.
-            Otherwise, open <b>Settings &rarr; Personal &rarr; Connections &rarr; Aillium Bridge</b> in Aillium,
-            create a pairing code, and paste it below. Aillium opens its tabs in a purple <b>Aillium</b> tab
-            group, shows on each page whether it is in control, and stops before anything final (paying,
-            sending, deleting) until you approve.
+            From your signed-in workspace, open <b>Settings &rarr; Personal &rarr; Connections &rarr; Aillium Bridge</b>
+            to pair this Chrome profile. Once paired, Bridge reconnects while Chrome is open, unless you stop it or revoke the connection.
           </p>
+          <p><a href="https://app.aillium.cloud/settings/connections" target="_blank" rel="noopener noreferrer">Open AilliumOS Connections ↗</a></p>
+          <details>
+          <summary>Manual pairing (advanced)</summary>
           <label for="pairing" style="margin-top: 12px">Pairing code</label>
           <div class="row">
             <input id="pairing" type="password" autocomplete="off" style="width: min(520px, 100%)" />
@@ -182,6 +182,7 @@
             <input id="server" autocomplete="off" style="width: min(520px, 100%)" placeholder="https://runtime.aillium.cloud" />
             <button id="connect" type="button">Save and connect</button>
           </div>
+          </details>
           <div class="status" id="hosted-status"></div>
           <div class="row" style="margin-top: 12px">
             <button id="stop" type="button">Stop Aillium in this browser</button>

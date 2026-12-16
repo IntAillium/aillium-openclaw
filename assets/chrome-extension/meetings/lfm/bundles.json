@@ -1,0 +1,98 @@
+{
+  "look": {
+    "repo": "onnx-community/LFM3-VL-2B-ONNX",
+    "revision": "d40cacd75af603679f80574054ab763d3ebd8f3b",
+    "files": {
+      "chat_template.jinja": {
+        "bytes": 12129,
+        "hash": "d0747b8b5fc99eaecfe02a04eefcff75eb181334"
+      },
+      "config.json": {
+        "bytes": 3421,
+        "hash": "38d5364595c0f10b544fb6fc541329eb13e0eb5a"
+      },
+      "generation_config.json": {
+        "bytes": 323,
+        "hash": "53eb5506081689943b64dcde4fbfcc41043aa87a"
+      },
+      "onnx/decoder_model_merged_q4f16.onnx": {
+        "bytes": 303156,
+        "hash": "8428c97f1c72b0dee668560f6af5030bc20ec3e57b4130f934b5eed2d0950ac8"
+      },
+      "onnx/decoder_model_merged_q4f16.onnx_data": {
+        "bytes": 1036277760,
+        "hash": "678e64d42eb43e70bf4c948df3f8c95f01f6eb9f3ef7bfb44d4909dc94731066"
+      },
+      "onnx/embed_tokens_q4f16.onnx": {
+        "bytes": 1064,
+        "hash": "e46767d09dbef36322d0fbc7c592b3ae524192a144125122825e8c485b3cbddd"
+      },
+      "onnx/embed_tokens_q4f16.onnx_data": {
+        "bytes": 151552000,
+        "hash": "0552b7cf47d18b7e1962b82e0c69e62bec96fc6c04f991860f2cd735a2fa1e48"
+      },
+      "onnx/vision_encoder_q4f16.onnx": {
+        "bytes": 188940,
+        "hash": "04063fd02a07ad3b926b3dd36147183b9fe936d2e511b9892a416fd5fbf6a273"
+      },
+      "onnx/vision_encoder_q4f16.onnx_data": {
+        "bytes": 108498944,
+        "hash": "004ee0a6014d189983c1e63feb458227511dc7b7292347150f39411bb51c503e"
+      },
+      "preprocessor_config.json": {
+        "bytes": 577,
+        "hash": "8e6a50ef49667756809c1ab534e0229c4a0d3ecd"
+      },
+      "processor_config.json": {
+        "bytes": 1535,
+        "hash": "1f38b9a150b604c3270dbfb883b6902a5763d3da"
+      },
+      "tokenizer.json": {
+        "bytes": 17908258,
+        "hash": "a39eed58008cbcbc09e5b629b81338a654269c64cd13348aaa6090f4db75c7e7"
+      },
+      "tokenizer_config.json": {
+        "bytes": 14476,
+        "hash": "866e94bbec52dd11c364de59b0475364e5395e51"
+      }
+    }
+  },
+  "do": {
+    "repo": "onnx-community/LFM3-1.7B-ONNX",
+    "revision": "65693412fd6c53fe9bddcebf5e0a99fa08f2a870",
+    "files": {
+      "chat_template.jinja": {
+        "bytes": 12129,
+        "hash": "d0747b8b5fc99eaecfe02a04eefcff75eb181334"
+      },
+      "config.json": {
+        "bytes": 1549,
+        "hash": "476d05d797b7be26b60ee5f787a926943de50f46"
+      },
+      "generation_config.json": {
+        "bytes": 241,
+        "hash": "11e374515f224f60f4c28f5e4619f428909d9c4d"
+      },
+      "onnx/model_q4f16.onnx": {
+        "bytes": 296714,
+        "hash": "ef4f1e8b5e1af2e1a64230c71a344954fa047db7f3d718437908030817a0ee73"
+      },
+      "onnx/model_q4f16.onnx_data": {
+        "bytes": 1087789056,
+        "hash": "7a83bb217011b85cdab7f0d42806f32b86dc4365201fd5a68bffa5b41f40cce7"
+      },
+      "special_tokens_map.json": {
+        "bytes": 92,
+        "hash": "5d871daaacbf26aaa9cb47c2935f30e797ee35a7"
+      },
+      "tokenizer.json": {
+        "bytes": 17908635,
+        "hash": "7e226e34bface23ccf6e495d157bf77186c1c30a7659880e1a8994db528c3701"
+      },
+      "tokenizer_config.json": {
+        "bytes": 14250,
+        "hash": "1dc1645bbea5a332758d9b41120d8aad8e3cf746"
+      }
+    }
+  }
+}

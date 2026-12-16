@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; object-src 'none'; media-src 'self' blob:">
+<title>Talk · Aillium Bridge</title>
+<link rel="stylesheet" href="../meetings.css">
+</head>
+<body>
+<main class="wrap">
+  <header><div class="logo"><img src="../../icons/icon48.png" alt=""></div><div><h1>Talk</h1><span class="hint">Aillium Bridge · Illium voice preview</span></div><a href="../meetings.html#local">Local Intelligence</a></header>
+  <section class="card" aria-labelledby="model-heading">
+    <h2 id="model-heading">Kokoro 82M · British English</h2>
+    <p class="hint">Download the pinned 92 MB model, then import it here. Bridge verifies the file before saving it. Your preview text and audio stay in this browser.</p>
+    <p><a target="_blank" rel="noopener noreferrer" href="https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/onnx/model_quantized.onnx?download=true">Download model file ↗</a></p>
+    <label>Import the downloaded model <input type="file" id="import-model" accept=".onnx"></label>
+    <button type="button" id="delete-model" disabled>Remove model</button>
+  </section>
+  <section class="card">
+    <label for="sample">Preview text</label>
+    <textarea id="sample" maxlength="220" rows="3">Hello. This voice is running on your device.</textarea>
+    <p><button type="button" id="generate" class="primary" disabled>Generate voice preview</button></p>
+    <audio id="audio" controls hidden></audio>
+    <a id="save-preview" download="illium-voice-preview.wav" hidden>Save audio</a>
+    <p id="status" role="status" aria-live="polite"></p>
+  </section>
+</main>
+<script type="module" src="talk.js"></script>
+</body></html>
