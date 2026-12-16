@@ -41,12 +41,21 @@ async function forwardAction(requestId, message) {
 }
 
 async function handlePageMessage(event) {
-  if (event.source !== window) return
+  if (event.source !== window || event.origin !== location.origin) return
   const msg = event.data
   if (!msg || msg.channel !== CHANNEL || msg.direction !== 'page-to-ext') return
 
   const requestId = typeof msg.requestId === 'string' ? msg.requestId : undefined
   const action = msg.action
+
+  if (action === 'nativeVoice') {
+    if (!requestId || requestId.length > 64) return
+    await forwardAction(requestId, { type: 'ailliumBridgeNativeVoice',
+      operation: msg.operation, meetingId: msg.meetingId, grant: msg.grant,
+      audio: msg.audio, text: msg.text, checkOnly: msg.checkOnly === true,
+    })
+    return
+  }
 
   if (action === 'ping' || action === 'status') {
     try {

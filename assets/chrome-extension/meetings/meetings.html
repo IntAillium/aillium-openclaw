@@ -12,7 +12,7 @@
         <div class="logo"><img src="../icons/icon48.png" alt="" /></div>
         <div>
           <h1>Aillium Meetings</h1>
-          <p class="subtitle">Recorded and transcribed on this computer. Audio never leaves Chrome.</p>
+          <p class="subtitle">Local model setup and device connection for AilliumOS.</p>
         </div>
         <nav class="tabs" role="tablist" aria-label="Aillium Meetings sections">
           <button type="button" role="tab" id="tab-btn-meetings" data-tab="meetings" aria-selected="true">Meetings</button>
@@ -25,20 +25,13 @@
 
       <section id="tab-meetings" role="tabpanel" aria-labelledby="tab-btn-meetings" class="grid">
         <div class="card" id="recorder">
-          <h2>Record</h2>
+          <h2>Native AilliumOS Meetings</h2>
+          <p class="hint">Start or join your meeting in AilliumOS. Recording from other sites or directly from Bridge is paused in this test build.</p>
+          <div class="row"><a href="https://app.aillium.cloud/meetings" target="_blank" rel="noopener noreferrer">Open AilliumOS Meetings ↗</a></div>
           <div id="recording-state" class="row"></div>
-          <p class="hint">
-            To record an online meeting, right-click the meeting page and choose <b>Record this meeting with Aillium</b>,
-            or press <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd> on that tab. Chrome only shares a tab's audio when you start it there.
-          </p>
-          <div class="row">
-            <input id="mic-title" placeholder="Title for an in-person meeting" maxlength="200" />
-            <button id="start-mic" class="primary">Record with microphone</button>
-            <button id="grant-mic">Allow microphone</button>
-          </div>
         </div>
         <div class="card">
-          <h2>On this computer</h2>
+          <h2>Previous recordings on this computer</h2>
           <ul id="meeting-list" class="list"></ul>
         </div>
         <div class="card" id="detail" hidden></div>
@@ -56,6 +49,7 @@
         </div>
         <div class="card">
           <h2>Models</h2>
+          <p><a href="talk/talk.html">Talk · Offline voice preview (test build) ↗</a></p>
           <p class="hint">Speech models run inside Chrome with ONNX Runtime Web. Each file is checked against the checksum Aillium publishes before it is used. Downloads resume if interrupted.</p>
           <div id="plan" class="hint"></div>
           <ul id="model-list" class="list"></ul>
@@ -103,7 +97,7 @@
           <h2>Aillium connection</h2>
           <div id="account" class="kv"></div>
           <label>Aillium API address <input id="set-api" placeholder="https://api.aillium.cloud" /></label>
-          <p class="hint">Meetings use the pairing code from the extension options. Pair or unpair there.</p>
+          <p class="hint">Pair this browser once from your signed-in AilliumOS workspace: Settings → Personal → Connections → Aillium Bridge. It reconnects when Chrome is open unless you stop it or revoke the connection.</p>
           <div class="row"><button id="save-settings" class="primary">Save</button><span id="settings-out" class="hint"></span></div>
         </div>
       </section>

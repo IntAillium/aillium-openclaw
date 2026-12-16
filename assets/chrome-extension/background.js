@@ -20,6 +20,8 @@ import {
   restoreMeetingsBadge,
 } from './meetings/meetings-background.js'
 
+import { handleNativeVoiceMessage } from './meetings/native-voice-background.js'
+
 const DEFAULT_PORT = 18792
 
 const BADGE = {
@@ -1333,6 +1335,7 @@ async function listAttachedTabsSummary() {
 }
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  if (handleNativeVoiceMessage(msg, sender, sendResponse)) return true
   if (handleMeetingsMessage(msg, sendResponse)) return true
   if (msg?.type === 'ailliumBridgePortalStatus') {
     ;(async () => {

@@ -4,6 +4,8 @@
 import * as store from './store.js'
 import * as pipeline from './pipeline.js'
 
+import { runNativeVoice } from './native-voice.js'
+
 const CHUNK_SECONDS = 5
 let session = null
 
@@ -197,6 +199,7 @@ async function recover() {
 }
 
 const handlers = {
+  'meetings:nativeVoice': runNativeVoice,
   'meetings:start': start,
   'meetings:stop': stop,
   'meetings:pause': pause,
@@ -221,17 +224,21 @@ const handlers = {
 }
 
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
-  if (msg?.target !== 'offscreen' || !handlers[msg.type]) return false
+  if (msg?.target !== 'offscreen' || !Object.hasOwn(handlers, msg.type)) return false
+  if (msg.type === 'meetings:nativeVoice' && (_sender?.id !== chrome.runtime.id || _sender.tab)) return false
   Promise.resolve()
     .then(() => handlers[msg.type](msg))
     .then((r) => sendResponse({ ok: true, ...(r || {}) }), (err) => sendResponse({ ok: false, error: String(err?.message || err) }))
   return true
 })
 
-void recover()
-setInterval(() => {
-  void pipeline.syncPending()
+// Starting a native voice request must not recover or sync earlier recordings.
+if (!new URL(location.href).searchParams.has('nativeVoice')) {
+  void recover()
+  setInterval(() => {
+    void pipeline.syncPending()
+    void pipeline.enforceLocalRetention()
+  }, 5 * 60 * 1000)
   void pipeline.enforceLocalRetention()
-}, 5 * 60 * 1000)
-void pipeline.enforceLocalRetention()
-addEventListener('online', () => void pipeline.syncPending())
+  addEventListener('online', () => void pipeline.syncPending())
+}

@@ -1,6 +1,7 @@
 import * as store from './store.js'
 import * as models from './models.js'
 import * as api from './api.js'
+import { connectionStatus } from './account-status.js'
 
 const $ = (id) => document.getElementById(id)
 const PORTAL = 'https://app.aillium.cloud'
@@ -84,7 +85,6 @@ async function renderRecorder() {
       el('button', { class: 'primary', onclick: () => send('meetings:stopRecording').then(refresh, (e) => banner(e.message)) }, 'Stop'),
     )
   } else box.append(el('span', { class: 'hint' }, 'Not recording.'))
-  $('start-mic').disabled = Boolean(state.recording)
 }
 
 async function renderList() {
@@ -177,28 +177,6 @@ async function deleteMeeting(m) {
   $('detail').hidden = true
   await refresh()
 }
-
-$('grant-mic').addEventListener('click', async () => {
-  try {
-    const s = await navigator.mediaDevices.getUserMedia({ audio: true })
-    for (const tr of s.getTracks()) tr.stop()
-    banner('')
-    $('grant-mic').textContent = 'Microphone allowed'
-    $('grant-mic').disabled = true
-  } catch {
-    banner('Chrome blocked the microphone for Aillium. Allow it from the address bar icon and try again.')
-  }
-})
-
-$('start-mic').addEventListener('click', async () => {
-  try {
-    await send('meetings:startMic', { options: { title: $('mic-title').value.trim() || undefined } })
-    banner('')
-    await refresh()
-  } catch (e) {
-    banner(e.message)
-  }
-})
 
 // ---------- Local Intelligence ----------
 const downloads = new Map()
@@ -340,13 +318,13 @@ async function renderSettings() {
   $('set-mic').checked = s.meetingsMic !== false
   $('set-retain').checked = s.meetingsRetainDays === 30
   $('set-api').value = s.ailliumApi || ''
-  const conn = await api.connection()
-  const acct = await store.setting('account', null)
-  const server = await store.setting('serverPrivacy', null)
-  $('account').replaceChildren(
-    el('dt', {}, 'Paired'), el('dd', {}, conn.paired ? 'Yes' : 'No, add a pairing code in the extension options'),
-    acct ? [el('dt', {}, 'Account'), el('dd', {}, `${acct.user?.name || ''}${acct.organisation ? `, ${acct.organisation}` : ''}`)] : null,
-    server ? [el('dt', {}, 'Business minimum privacy'), el('dd', {}, PRIVACY[server])] : null,
+  const box = $('account')
+  box.replaceChildren(el('dt', {}, 'Account'), el('dd', {}, 'Checking connection…'))
+  const result = await connectionStatus(api).catch(() => ({ label: 'Could not read device pairing.' }))
+  box.replaceChildren(
+    el('dt', {}, 'Connection'), el('dd', {}, result.label),
+    ...(result.user ? [el('dt', {}, 'Account'), el('dd', {}, result.user + ' · ' + result.workspace)] : []),
+    ...(PRIVACY[result.privacy] ? [el('dt', {}, 'Business minimum privacy'), el('dd', {}, PRIVACY[result.privacy])] : []),
   )
 }
 
