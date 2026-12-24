@@ -1,7 +1,13 @@
 import type { AgentToolResult } from "@mariozechner/pi-agent-core";
-import { browserAct, browserConsoleMessages } from "../../browser/client-actions.js";
+import {
+  browserAct,
+  browserConsoleMessages,
+  browserRequests,
+  browserPageErrors,
+} from "../../browser/client-actions.js";
 import { browserSnapshot, browserTabs } from "../../browser/client.js";
 import { DEFAULT_AI_SNAPSHOT_MAX_CHARS } from "../../browser/constants.js";
+import { redactUrl } from "../../browser/url-redact.js";
 import { loadConfig } from "../../config/config.js";
 import { wrapExternalContent } from "../../security/external-content.js";
 import { imageResultFromFile, jsonResult } from "./common.js";
@@ -16,7 +22,7 @@ export type BrowserProxyRequest = (opts: {
 }) => Promise<unknown>;
 
 function wrapBrowserExternalJson(params: {
-  kind: "snapshot" | "console" | "tabs";
+  kind: "snapshot" | "console" | "tabs" | "act" | "network";
   payload: unknown;
   includeWarning?: boolean;
 }): { wrappedText: string; safeDetails: Record<string, unknown> } {
@@ -72,6 +78,89 @@ function formatConsoleToolResult(result: {
     },
   };
 }
+
+/**
+ * Act replies that carry an outcome include text from the page (title, error
+ * messages, dialog text), so they are wrapped as untrusted browser content.
+ */
+function formatActToolResult(result: unknown): AgentToolResult<unknown> {
+  const record = result && typeof result === "object" ? (result as Record<string, unknown>) : null;
+  if (!record?.outcome) {
+    return jsonResult(result);
+  }
+  const wrapped = wrapBrowserExternalJson({ kind: "act", payload: result, includeWarning: false });
+  return {
+    content: [{ type: "text" as const, text: wrapped.wrappedText }],
+    details: {
+      ...wrapped.safeDetails,
+      targetId: typeof record.targetId === "string" ? record.targetId : undefined,
+    },
+  };
+}
+
+type NetworkRequestEntry = {
+  method?: string;
+  url?: string;
+  resourceType?: string;
+  status?: number;
+  failureText?: string;
+};
+
+/**
+ * Aillium: the agent's view of the tab's network traffic, like the network
+ * panel in Chrome DevTools. By default only page and API requests that failed
+ * or got a 4xx/5xx are listed, newest last. URLs lose query strings and
+ * fragments, and bodies and headers are never returned.
+ */
+export async function executeNetworkAction(params: {
+  input: Record<string, unknown>;
+  baseUrl?: string;
+  profile?: string;
+  proxyRequest: BrowserProxyRequest | null;
+}): Promise<AgentToolResult<unknown>> {
+  const { input, baseUrl, profile, proxyRequest } = params;
+  const targetId = typeof input.targetId === "string" ? input.targetId.trim() : undefined;
+  const all = input.level === "all";
+  const query = { targetId };
+  const [requestsResult, errorsResult] = proxyRequest
+    ? await Promise.all([
+        proxyRequest({ method: "GET", path: "/requests", profile, query }),
+        proxyRequest({ method: "GET", path: "/errors", profile, query }),
+      ])
+    : await Promise.all([
+        browserRequests(baseUrl, { targetId, profile }),
+        browserPageErrors(baseUrl, { targetId, profile }),
+      ]);
+  const requests = ((requestsResult as { requests?: NetworkRequestEntry[] }).requests ?? [])
+    .filter((r) => !r.resourceType || ["document", "xhr", "fetch"].includes(r.resourceType))
+    .filter((r) => all || (typeof r.status === "number" && r.status >= 400) || !!r.failureText)
+    .slice(-MAX_NETWORK_ENTRIES)
+    .map((r) => ({
+      method: r.method,
+      url: redactUrl(String(r.url ?? "")),
+      type: r.resourceType,
+      ...(typeof r.status === "number" ? { status: r.status } : {}),
+      ...(r.failureText ? { failure: r.failureText } : {}),
+    }));
+  const errors = ((errorsResult as { errors?: Array<{ message?: string }> }).errors ?? [])
+    .slice(-MAX_NETWORK_ENTRIES)
+    .map((e) => String(e.message ?? "").slice(0, 300));
+  const payload = {
+    targetId:
+      (requestsResult as { targetId?: string }).targetId ??
+      (errorsResult as { targetId?: string }).targetId,
+    showing: all ? "all page and API requests" : "failed page and API requests",
+    requests,
+    pageErrors: errors,
+  };
+  const wrapped = wrapBrowserExternalJson({ kind: "network", payload, includeWarning: false });
+  return {
+    content: [{ type: "text" as const, text: wrapped.wrappedText }],
+    details: { ...wrapped.safeDetails, requestCount: requests.length, errorCount: errors.length },
+  };
+}
+
+const MAX_NETWORK_ENTRIES = 25;
 
 function isChromeStaleTargetError(profile: string | undefined, err: unknown): boolean {
   if (profile !== "chrome-relay" && profile !== "chrome" && profile !== "user") {
@@ -323,7 +412,7 @@ export async function executeActAction(params: {
       : await browserAct(baseUrl, request, {
           profile,
         });
-    return jsonResult(result);
+    return formatActToolResult(result);
   } catch (err) {
     if (isChromeStaleTargetError(profile, err)) {
       const retryRequest = stripTargetIdFromActRequest(request);

@@ -28,6 +28,7 @@ const BROWSER_TOOL_ACTIONS = [
   "screenshot",
   "navigate",
   "console",
+  "network",
   "pdf",
   "upload",
   "dialog",

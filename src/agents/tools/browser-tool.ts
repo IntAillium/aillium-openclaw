@@ -31,6 +31,7 @@ import {
   type BrowserProxyRequest,
   executeActAction,
   executeConsoleAction,
+  executeNetworkAction,
   executeSnapshotAction,
   executeTabsAction,
   snapshotRefsInfo,
@@ -329,6 +330,8 @@ export function createBrowserTool(opts?: {
       "When using refs from snapshot (e.g. e12), keep the same tab: prefer passing targetId from the snapshot response into subsequent actions (act/click/type/etc).",
       'For stable, self-resolving refs across calls, use snapshot with refs="aria" (Playwright aria-ref ids). Default refs="role" are role+name-based.',
       "Use snapshot+act for UI automation. Avoid act:wait by default; use only in exceptional cases when no reliable UI state exists.",
+      "click, press, select and type with submit=true wait for the page to settle and return an outcome: the URL after the action, whether it navigated, new tabs, an open dialog, failed requests (4xx/5xx) and new page errors. Read the outcome before taking another snapshot; if failedRequests or errors appear, the step probably did not work.",
+      'To see why a page or form is failing, use action="network" (failed page/API requests and page errors; level="all" lists every page/API request) or action="console".',
       'To sign in with a login the owner saved in Aillium, use action="login" with credential=<login name>, passwordRef, and usernameRef/submitRef from a snapshot. Never ask for or type passwords yourself.',
       `target selects browser location (sandbox|host|node). Default: ${targetDefault}.`,
       hostHint,
@@ -653,6 +656,13 @@ export function createBrowserTool(opts?: {
         }
         case "console":
           return await executeConsoleAction({
+            input: params,
+            baseUrl,
+            profile,
+            proxyRequest,
+          });
+        case "network":
+          return await executeNetworkAction({
             input: params,
             baseUrl,
             profile,

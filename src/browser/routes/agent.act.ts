@@ -12,6 +12,7 @@ import {
 import type { BrowserActRequest, BrowserFormField } from "../client-actions-core.js";
 import { normalizeBrowserFormField } from "../form-fields.js";
 import { getBrowserProfileCapabilities } from "../profile-capabilities.js";
+import type { BrowserActionOutcome } from "../pw-tools-core.outcome.js";
 import type { BrowserRouteContext } from "../server-context.js";
 import { matchBrowserUrlPattern } from "../url-pattern.js";
 import { registerBrowserAgentActDownloadRoutes } from "./agent.act.download.js";
@@ -31,6 +32,20 @@ import {
 } from "./agent.shared.js";
 import type { BrowserRouteRegistrar } from "./types.js";
 import { jsonError, toBoolean, toNumber, toStringArray, toStringOrEmpty } from "./utils.js";
+
+/**
+ * Act reply with what the action did (see pw-tools-core.outcome.ts). The
+ * reported URL is the page's URL after the action, not the one from before it.
+ */
+function actResponse(
+  tab: { targetId: string; url?: string },
+  outcome: BrowserActionOutcome | undefined,
+): { ok: true; targetId: string; url?: string; outcome?: BrowserActionOutcome } {
+  if (!outcome) {
+    return { ok: true, targetId: tab.targetId, url: tab.url };
+  }
+  return { ok: true, targetId: tab.targetId, url: outcome.url || tab.url, outcome };
+}
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -553,8 +568,11 @@ export function registerBrowserAgentActRoutes(
             if (timeoutMs) {
               clickRequest.timeoutMs = timeoutMs;
             }
-            await pw.clickViaPlaywright(clickRequest);
-            return res.json({ ok: true, targetId: tab.targetId, url: tab.url });
+            const clicked = await pw.withActionOutcomeViaPlaywright(
+              { cdpUrl, targetId: tab.targetId },
+              () => pw.clickViaPlaywright(clickRequest),
+            );
+            return res.json(actResponse(tab, clicked.outcome));
           }
           case "type": {
             const ref = toStringOrEmpty(body.ref) || undefined;
@@ -619,8 +637,15 @@ export function registerBrowserAgentActRoutes(
             if (timeoutMs) {
               typeRequest.timeoutMs = timeoutMs;
             }
-            await pw.typeViaPlaywright(typeRequest);
-            return res.json({ ok: true, targetId: tab.targetId });
+            if (!submit) {
+              await pw.typeViaPlaywright(typeRequest);
+              return res.json({ ok: true, targetId: tab.targetId });
+            }
+            const typed = await pw.withActionOutcomeViaPlaywright(
+              { cdpUrl, targetId: tab.targetId },
+              () => pw.typeViaPlaywright(typeRequest),
+            );
+            return res.json(actResponse(tab, typed.outcome));
           }
           case "press": {
             const key = toStringOrEmpty(body.key);
@@ -639,13 +664,17 @@ export function registerBrowserAgentActRoutes(
             if (!pw) {
               return;
             }
-            await pw.pressKeyViaPlaywright({
-              cdpUrl,
-              targetId: tab.targetId,
-              key,
-              delayMs: delayMs ?? undefined,
-            });
-            return res.json({ ok: true, targetId: tab.targetId });
+            const pressed = await pw.withActionOutcomeViaPlaywright(
+              { cdpUrl, targetId: tab.targetId },
+              () =>
+                pw.pressKeyViaPlaywright({
+                  cdpUrl,
+                  targetId: tab.targetId,
+                  key,
+                  delayMs: delayMs ?? undefined,
+                }),
+            );
+            return res.json(actResponse(tab, pressed.outcome));
           }
           case "hover": {
             const ref = toStringOrEmpty(body.ref) || undefined;
@@ -827,15 +856,19 @@ export function registerBrowserAgentActRoutes(
             if (!pw) {
               return;
             }
-            await pw.selectOptionViaPlaywright({
-              cdpUrl,
-              targetId: tab.targetId,
-              ref,
-              selector,
-              values,
-              timeoutMs: timeoutMs ?? undefined,
-            });
-            return res.json({ ok: true, targetId: tab.targetId });
+            const selected = await pw.withActionOutcomeViaPlaywright(
+              { cdpUrl, targetId: tab.targetId },
+              () =>
+                pw.selectOptionViaPlaywright({
+                  cdpUrl,
+                  targetId: tab.targetId,
+                  ref,
+                  selector,
+                  values,
+                  timeoutMs: timeoutMs ?? undefined,
+                }),
+            );
+            return res.json(actResponse(tab, selected.outcome));
           }
           case "fill": {
             const rawFields = Array.isArray(body.fields) ? body.fields : [];
