@@ -413,7 +413,7 @@ Agent use:
   explicitly wants the extension / attach-tab flow.
 - Only choose this mode when the user is at the computer to approve the attach
   prompt.
-- the Gateway or node host can spawn `npx chrome-devtools-mcp@latest --autoConnect`
+- the Gateway or node host can spawn `npx chrome-devtools-mcp@<pinned version> --autoConnect` (Aillium pins the version and turns off Google usage statistics and CrUX lookups)
 
 Notes:
 
