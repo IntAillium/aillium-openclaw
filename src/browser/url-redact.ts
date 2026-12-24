@@ -8,6 +8,10 @@ export function redactUrl(raw: string): string {
     if (url.protocol === "data:" || url.protocol === "blob:") {
       return `${url.protocol}…`;
     }
+    // Opaque pages (about:blank, chrome-error:) have the origin "null".
+    if (url.origin === "null") {
+      return `${url.protocol}${url.host ? `//${url.host}` : ""}${url.pathname}`;
+    }
     const suffix = url.search || url.hash ? "?…" : "";
     return `${url.origin}${url.pathname}${suffix}`;
   } catch {

@@ -50,6 +50,8 @@ describe("redactUrl", () => {
     expect(redactUrl("https://shop.example/pay?token=abc#x")).toBe("https://shop.example/pay?…");
     expect(redactUrl("https://shop.example/basket")).toBe("https://shop.example/basket");
     expect(redactUrl("data:text/html,hello")).toBe("data:…");
+    expect(redactUrl("about:blank")).toBe("about:blank");
+    expect(redactUrl("chrome-error://chromewebdata/")).toBe("chrome-error://chromewebdata/");
   });
 });
 
