@@ -69,4 +69,6 @@ export {
   typeViaPlaywright,
   waitForDownloadViaPlaywright,
   waitForViaPlaywright,
+  withActionOutcomeViaPlaywright,
+  type BrowserActionOutcome,
 } from "./pw-tools-core.js";

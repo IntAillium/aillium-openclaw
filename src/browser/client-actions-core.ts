@@ -100,6 +100,8 @@ export type BrowserActResponse = {
   url?: string;
   result?: unknown;
   results?: Array<{ ok: boolean; error?: string }>;
+  /** What a click/press/select/submit did to the page (Aillium). */
+  outcome?: import("./pw-tools-core.outcome.js").BrowserActionOutcome;
 };
 
 export type BrowserDownloadPayload = {

@@ -29,13 +29,22 @@ type ChromeMcpSession = {
 type ChromeMcpSessionFactory = (profileName: string) => Promise<ChromeMcpSession>;
 
 const DEFAULT_CHROME_MCP_COMMAND = "npx";
+// Aillium: pinned, not @latest, so every start runs the version we tested
+// instead of whatever was last published to npm.
+export const CHROME_DEVTOOLS_MCP_VERSION = "1.17.0";
 const DEFAULT_CHROME_MCP_ARGS = [
   "-y",
-  "chrome-devtools-mcp@latest",
+  `chrome-devtools-mcp@${CHROME_DEVTOOLS_MCP_VERSION}`,
+  // Usage statistics go to Google by default, and performance tools send page
+  // URLs to the CrUX API. Neither should leave an Aillium user's browser.
+  "--no-usage-statistics",
+  "--no-performance-crux",
   "--autoConnect",
   // Direct chrome-devtools-mcp launches do not enable structuredContent by default.
   "--experimentalStructuredContent",
-  "--experimental-page-id-routing",
+  // Page-ID routing is on by default since chrome-devtools-mcp 1.x, and the
+  // old --experimental-page-id-routing flag now fails the strict argument
+  // check ("Unknown arguments"), so the server never started.
 ];
 
 const sessions = new Map<string, ChromeMcpSession>();

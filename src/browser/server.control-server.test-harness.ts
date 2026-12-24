@@ -137,6 +137,9 @@ const pwMocks = vi.hoisted(() => ({
     path: "/tmp/report.pdf",
   })),
   waitForViaPlaywright: vi.fn(async () => {}),
+  withActionOutcomeViaPlaywright: vi.fn(async (_opts: unknown, action: () => Promise<unknown>) => ({
+    result: await action(),
+  })),
 }));
 
 export function getPwMocks(): Record<string, MockFn> {
